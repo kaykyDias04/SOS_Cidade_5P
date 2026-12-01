@@ -1,0 +1,120 @@
+{"_e":"root:init","_t":1796087399475,"format":"v0-jsonl","version":"56.1.14"}
+{"_e":"env:mode","_t":1796087399478,"nodeEnv":"development","babelEnv":"development","mode":"development"}
+{"_e":"env:load","_t":1796087399647,"mode":"development","files":[],"env":{}}
+{"_e":"devserver:start","_t":1796087401072,"mode":"development","web":true,"baseUrl":"","asyncRoutes":false,"routerRoot":"../..\\..\\app","serverComponents":false,"serverActions":false,"serverRendering":false,"apiRoutes":false,"exporting":false}
+{"_e":"metro:config","_t":1796087402498,"serverRoot":"../..\\..","projectRoot":"../..\\..","exporting":false,"flags":{"autolinkingModuleResolution":false,"serverActions":false,"serverComponents":false,"reactCompiler":false,"optimizeGraph":false,"treeshaking":false,"logbox":false}}
+{"_e":"metro:instantiate","_t":1796087413373,"atlas":false,"workers":15,"host":"::","port":8081}
+{"_e":"metro:bundling:started","_t":1796087743870,"id":"1","platform":"web","environment":null,"entry":"index.ts"}
+{"_e":"metro:bundling:progress","_t":1796087743870,"id":"1","progress":0,"total":1,"current":0}
+{"_e":"metro:bundling:progress","_t":1796087743891,"id":"1","progress":0,"total":1,"current":0}
+{"_e":"metro:bundling:progress","_t":1796087745314,"id":"1","progress":0.010000000000000002,"total":1,"current":1}
+{"_e":"metro:bundling:progress","_t":1796087745414,"id":"1","progress":0.010000000000000002,"total":5,"current":1}
+{"_e":"metro:bundling:progress","_t":1796087745567,"id":"1","progress":0.09,"total":5,"current":3}
+{"_e":"metro:bundling:progress","_t":1796087745668,"id":"1","progress":0.16000000000000003,"total":6,"current":4}
+{"_e":"metro:bundling:progress","_t":1796087747003,"id":"1","progress":0.25,"total":6,"current":5}
+{"_e":"metro:bundling:progress","_t":1796087747107,"id":"1","progress":0.4049586776859504,"total":11,"current":7}
+{"_e":"metro:bundling:progress","_t":1796087747208,"id":"1","progress":0.4049586776859504,"total":84,"current":13}
+{"_e":"metro:bundling:progress","_t":1796087747308,"id":"1","progress":0.4049586776859504,"total":91,"current":24}
+{"_e":"metro:bundling:progress","_t":1796087747460,"id":"1","progress":0.4049586776859504,"total":94,"current":27}
+{"_e":"metro:bundling:progress","_t":1796087747560,"id":"1","progress":0.4049586776859504,"total":114,"current":36}
+{"_e":"metro:bundling:progress","_t":1796087747662,"id":"1","progress":0.4049586776859504,"total":118,"current":42}
+{"_e":"metro:bundling:progress","_t":1796087747764,"id":"1","progress":0.4049586776859504,"total":128,"current":47}
+{"_e":"metro:bundling:progress","_t":1796087747868,"id":"1","progress":0.4049586776859504,"total":136,"current":62}
+{"_e":"metro:bundling:progress","_t":1796087747969,"id":"1","progress":0.4049586776859504,"total":143,"current":78}
+{"_e":"metro:bundling:progress","_t":1796087748068,"id":"1","progress":0.4049586776859504,"total":174,"current":92}
+{"_e":"metro:bundling:progress","_t":1796087748174,"id":"1","progress":0.4049586776859504,"total":183,"current":108}
+{"_e":"metro:bundling:progress","_t":1796087748282,"id":"1","progress":0.41229916897506924,"total":190,"current":122}
+{"_e":"metro:bundling:progress","_t":1796087748383,"id":"1","progress":0.41229916897506924,"total":207,"current":126}
+{"_e":"metro:bundling:progress","_t":1796087748492,"id":"1","progress":0.41229916897506924,"total":219,"current":129}
+{"_e":"metro:bundling:progress","_t":1796087748592,"id":"1","progress":0.41229916897506924,"total":223,"current":132}
+{"_e":"metro:bundling:progress","_t":1796087748694,"id":"1","progress":0.41229916897506924,"total":260,"current":145}
+{"_e":"metro:bundling:progress","_t":1796087748825,"id":"1","progress":0.41229916897506924,"total":286,"current":157}
+{"_e":"metro:bundling:progress","_t":1796087748926,"id":"1","progress":0.41229916897506924,"total":294,"current":169}
+{"_e":"metro:bundling:progress","_t":1796087749026,"id":"1","progress":0.41229916897506924,"total":300,"current":183}
+{"_e":"metro:bundling:progress","_t":1796087749129,"id":"1","progress":0.41229916897506924,"total":313,"current":197}
+{"_e":"metro:bundling:progress","_t":1796087749229,"id":"1","progress":0.43336838277925727,"total":319,"current":210}
+{"_e":"metro:bundling:progress","_t":1796087749329,"id":"1","progress":0.4510433808340044,"total":338,"current":227}
+{"_e":"metro:bundling:progress","_t":1796087750140,"id":"1","progress":0.46560553633217994,"total":340,"current":232}
+{"_e":"metro:bundling:progress","_t":1796087750240,"id":"1","progress":0.5074647358076079,"total":372,"current":265}
+{"_e":"metro:bundling:progress","_t":1796087750340,"id":"1","progress":0.5074647358076079,"total":436,"current":283}
+{"_e":"metro:bundling:progress","_t":1796087750442,"id":"1","progress":0.5074647358076079,"total":461,"current":292}
+{"_e":"metro:bundling:progress","_t":1796087750543,"id":"1","progress":0.5074647358076079,"total":525,"current":323}
+{"_e":"metro:bundling:progress","_t":1796087750645,"id":"1","progress":0.5074647358076079,"total":558,"current":348}
+{"_e":"metro:bundling:progress","_t":1796087750747,"id":"1","progress":0.5074647358076079,"total":620,"current":384}
+{"_e":"metro:bundling:progress","_t":1796087750847,"id":"1","progress":0.5074647358076079,"total":647,"current":424}
+{"_e":"metro:bundling:progress","_t":1796087751099,"id":"1","progress":0.5074647358076079,"total":728,"current":463}
+{"_e":"metro:bundling:progress","_t":1796087751204,"id":"1","progress":0.5074647358076079,"total":766,"current":505}
+{"_e":"metro:bundling:progress","_t":1796087751327,"id":"1","progress":0.5074647358076079,"total":834,"current":523}
+{"_e":"metro:bundling:progress","_t":1796087751426,"id":"1","progress":0.5074647358076079,"total":845,"current":553}
+{"_e":"metro:bundling:progress","_t":1796087751530,"id":"1","progress":0.5074647358076079,"total":862,"current":601}
+{"_e":"metro:bundling:progress","_t":1796087751631,"id":"1","progress":0.5295309709952924,"total":874,"current":636}
+{"_e":"metro:bundling:progress","_t":1796087751733,"id":"1","progress":0.5989262590770079,"total":889,"current":688}
+{"_e":"metro:bundling:progress","_t":1796087751850,"id":"1","progress":0.6232686980609419,"total":893,"current":705}
+{"_e":"metro:bundling:progress","_t":1796087751951,"id":"1","progress":0.6676303941245416,"total":913,"current":746}
+{"_e":"metro:bundling:progress","_t":1796087752051,"id":"1","progress":0.6861773223435063,"total":938,"current":777}
+{"_e":"metro:bundling:progress","_t":1796087752151,"id":"1","progress":0.7165165889017062,"total":964,"current":816}
+{"_e":"metro:bundling:progress","_t":1796087752254,"id":"1","progress":0.754759704394855,"total":983,"current":854}
+{"_e":"metro:bundling:progress","_t":1796087752359,"id":"1","progress":0.7585277034172782,"total":984,"current":857}
+{"_e":"metro:bundling:progress","_t":1796087752460,"id":"1","progress":0.8009274311179563,"total":1009,"current":903}
+{"_e":"metro:bundling:progress","_t":1796087752561,"id":"1","progress":0.8009274311179563,"total":1059,"current":936}
+{"_e":"metro:bundling:progress","_t":1796087752661,"id":"1","progress":0.8408479407997326,"total":1072,"current":983}
+{"_e":"metro:bundling:progress","_t":1796087752764,"id":"1","progress":0.862849621367299,"total":1097,"current":1019}
+{"_e":"metro:bundling:progress","_t":1796087752867,"id":"1","progress":0.8800627400510769,"total":1115,"current":1046}
+{"_e":"metro:bundling:progress","_t":1796087752967,"id":"1","progress":0.8968023074329807,"total":1132,"current":1072}
+{"_e":"metro:bundling:progress","_t":1796087753083,"id":"1","progress":0.925006095255061,"total":1151,"current":1107}
+{"_e":"metro:bundling:progress","_t":1796087753185,"id":"1","progress":0.925006095255061,"total":1222,"current":1145}
+{"_e":"metro:bundling:progress","_t":1796087753285,"id":"1","progress":0.925006095255061,"total":1288,"current":1171}
+{"_e":"metro:bundling:progress","_t":1796087753387,"id":"1","progress":0.925006095255061,"total":1303,"current":1198}
+{"_e":"metro:bundling:progress","_t":1796087753487,"id":"1","progress":0.925006095255061,"total":1311,"current":1219}
+{"_e":"metro:bundling:progress","_t":1796087753594,"id":"1","progress":0.925006095255061,"total":1335,"current":1243}
+{"_e":"metro:bundling:progress","_t":1796087753697,"id":"1","progress":0.925006095255061,"total":1353,"current":1268}
+{"_e":"metro:bundling:progress","_t":1796087753801,"id":"1","progress":0.925006095255061,"total":1379,"current":1288}
+{"_e":"metro:bundling:progress","_t":1796087753918,"id":"1","progress":0.925006095255061,"total":1381,"current":1295}
+{"_e":"metro:bundling:progress","_t":1796087754018,"id":"1","progress":0.925006095255061,"total":1393,"current":1310}
+{"_e":"metro:bundling:progress","_t":1796087754119,"id":"1","progress":0.925006095255061,"total":1411,"current":1348}
+{"_e":"metro:bundling:progress","_t":1796087754222,"id":"1","progress":0.925006095255061,"total":1418,"current":1363}
+{"_e":"metro:bundling:progress","_t":1796087754392,"id":"1","progress":0.9337204898371418,"total":1424,"current":1376}
+{"_e":"metro:bundling:progress","_t":1796087754494,"id":"1","progress":0.9466034122151852,"total":1441,"current":1402}
+{"_e":"metro:bundling:progress","_t":1796087754594,"id":"1","progress":0.9472888909739163,"total":1460,"current":1421}
+{"_e":"metro:bundling:progress","_t":1796087754696,"id":"1","progress":0.9636516607100662,"total":1472,"current":1445}
+{"_e":"metro:bundling:progress","_t":1796087754796,"id":"1","progress":0.9757910792663164,"total":1478,"current":1460}
+{"_e":"metro:bundling:progress","_t":1796087754897,"id":"1","progress":0.9757910792663164,"total":1533,"current":1502}
+{"_e":"metro:bundling:progress","_t":1796087755067,"id":"1","progress":0.9757910792663164,"total":1550,"current":1520}
+{"_e":"metro:bundling:progress","_t":1796087755249,"id":"1","progress":0.999,"total":1558,"current":1558}
+{"_e":"metro:bundling:done","_t":1796087755464,"id":"1","total":1558,"ms":11594.469}
+{"_e":"metro:bundling:started","_t":1796087755659,"id":"2","platform":"web","environment":null,"entry":"index.ts"}
+{"_e":"metro:bundling:progress","_t":1796087755659,"id":"2","progress":0,"total":1,"current":0}
+{"_e":"metro:bundling:done","_t":1796087755712,"id":"2","total":1,"ms":52.6814}
+{"_e":"metro:bundling:started","_t":1796087755878,"id":"3","platform":"web","environment":null,"entry":"index.ts"}
+{"_e":"metro:bundling:progress","_t":1796087755878,"id":"3","progress":0,"total":1,"current":0}
+{"_e":"metro:bundling:done","_t":1796087755921,"id":"3","total":1,"ms":42.7446}
+{"_e":"metro:bundling:started","_t":1796087756086,"id":"4","platform":"web","environment":null,"entry":"index.ts"}
+{"_e":"metro:bundling:progress","_t":1796087756086,"id":"4","progress":0,"total":1,"current":0}
+{"_e":"metro:bundling:done","_t":1796087756135,"id":"4","total":1,"ms":48.9531}
+{"_e":"metro:client_log","_t":1796087756149,"level":"info","data":["%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools","font-weight:bold"]}
+{"_e":"metro:client_log","_t":1796087756149,"level":"log","data":["Running application \"main\" with appParams:\n","{\"hydrate\": undefined, \"rootTag\": \"#root\"}","\nDevelopment-level warnings: ON.\nPerformance optimizations: OFF."]}
+{"_e":"metro:client_log","_t":1796087756267,"level":"warn","data":["\"shadow*\" style props are deprecated. Use \"boxShadow\"."]}
+{"_e":"metro:client_log","_t":1796087756273,"level":"warn","data":["[expo-notifications] Listening to push token changes is not yet fully supported on web. Adding a listener will have no effect."]}
+{"_e":"metro:bundling:started","_t":1796087756294,"id":"5","platform":"web","environment":null,"entry":"index.ts"}
+{"_e":"metro:bundling:progress","_t":1796087756294,"id":"5","progress":0,"total":1,"current":0}
+{"_e":"metro:bundling:done","_t":1796087756342,"id":"5","total":1,"ms":48.0606}
+{"_e":"metro:client_log","_t":1796087756343,"level":"info","data":["%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools","font-weight:bold"]}
+{"_e":"metro:client_log","_t":1796087756344,"level":"log","data":["Running application \"main\" with appParams:\n","{\"hydrate\": undefined, \"rootTag\": \"#root\"}","\nDevelopment-level warnings: ON.\nPerformance optimizations: OFF."]}
+{"_e":"metro:client_log","_t":1796087756397,"level":"warn","data":["props.pointerEvents is deprecated. Use style.pointerEvents"]}
+{"_e":"metro:client_log","_t":1796087756470,"level":"warn","data":["\"shadow*\" style props are deprecated. Use \"boxShadow\"."]}
+{"_e":"metro:client_log","_t":1796087756474,"level":"warn","data":["[expo-notifications] Listening to push token changes is not yet fully supported on web. Adding a listener will have no effect."]}
+{"_e":"metro:client_log","_t":1796087756602,"level":"warn","data":["props.pointerEvents is deprecated. Use style.pointerEvents"]}
+{"_e":"metro:client_log","_t":1796087756640,"level":"info","data":["%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools","font-weight:bold"]}
+{"_e":"metro:client_log","_t":1796087756640,"level":"log","data":["Running application \"main\" with appParams:\n","{\"hydrate\": undefined, \"rootTag\": \"#root\"}","\nDevelopment-level warnings: ON.\nPerformance optimizations: OFF."]}
+{"_e":"metro:client_log","_t":1796087756749,"level":"warn","data":["\"shadow*\" style props are deprecated. Use \"boxShadow\"."]}
+{"_e":"metro:client_log","_t":1796087756752,"level":"warn","data":["[expo-notifications] Listening to push token changes is not yet fully supported on web. Adding a listener will have no effect."]}
+{"_e":"metro:client_log","_t":1796087756780,"level":"info","data":["%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools","font-weight:bold"]}
+{"_e":"metro:client_log","_t":1796087756780,"level":"log","data":["Running application \"main\" with appParams:\n","{\"hydrate\": undefined, \"rootTag\": \"#root\"}","\nDevelopment-level warnings: ON.\nPerformance optimizations: OFF."]}
+{"_e":"metro:client_log","_t":1796087756878,"level":"warn","data":["props.pointerEvents is deprecated. Use style.pointerEvents"]}
+{"_e":"metro:client_log","_t":1796087756909,"level":"warn","data":["\"shadow*\" style props are deprecated. Use \"boxShadow\"."]}
+{"_e":"metro:client_log","_t":1796087756912,"level":"warn","data":["[expo-notifications] Listening to push token changes is not yet fully supported on web. Adding a listener will have no effect."]}
+{"_e":"metro:client_log","_t":1796087757140,"level":"warn","data":["props.pointerEvents is deprecated. Use style.pointerEvents"]}
+{"_e":"metro:client_log","_t":1796087757141,"level":"info","data":["%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools","font-weight:bold"]}
+{"_e":"metro:client_log","_t":1796087757141,"level":"log","data":["Running application \"main\" with appParams:\n","{\"hydrate\": undefined, \"rootTag\": \"#root\"}","\nDevelopment-level warnings: ON.\nPerformance optimizations: OFF."]}
+{"_e":"metro:client_log","_t":1796087757182,"level":"warn","data":["\"shadow*\" style props are deprecated. Use \"boxShadow\"."]}
+{"_e":"metro:client_log","_t":1796087757186,"level":"warn","data":["[expo-notifications] Listening to push token changes is not yet fully supported on web. Adding a listener will have no effect."]}
