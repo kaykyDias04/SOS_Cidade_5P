@@ -1,0 +1,93 @@
+name: mobile-e2e-manual
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-e2e-manual-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  android-e2e:
+    name: Android E2E with Maestro
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install mobile dependencies
+        run: npm ci --legacy-peer-deps
+        working-directory: mobile
+
+      - name: Generate Android project
+        run: npx expo prebuild --platform android --no-install
+        working-directory: mobile
+
+      - name: Build debug APK
+        run: ./gradlew assembleDebug
+        working-directory: mobile/android
+
+      - name: Install Maestro CLI
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Run Maestro flows and collect screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: |
+            mkdir -p mobile/evidencias/e2e/logs/maestro-artifacts
+            mkdir -p mobile/evidencias/e2e/screenshots
+            set +e
+            adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk 2>&1 | tee mobile/evidencias/e2e/logs/adb-install.log
+            install_status=${PIPESTATUS[0]}
+            if [ "$install_status" -ne 0 ]; then
+              exit "$install_status"
+            fi
+            "$HOME/.maestro/bin/maestro" test \
+              --test-output-dir mobile/evidencias/e2e/logs/maestro-artifacts \
+              --format junit \
+              --output mobile/evidencias/e2e/logs/resultados-junit.xml \
+              mobile/evidencias/e2e/maestro 2>&1 | tee mobile/evidencias/e2e/logs/maestro-execucao.log
+            test_status=${PIPESTATUS[0]}
+            set -e
+            while IFS= read -r -d '' screenshot; do
+              relative_path="${screenshot#mobile/evidencias/e2e/logs/maestro-artifacts/}"
+              destination="mobile/evidencias/e2e/screenshots/$relative_path"
+              mkdir -p "$(dirname "$destination")"
+              cp "$screenshot" "$destination"
+            done < <(find mobile/evidencias/e2e/logs/maestro-artifacts -type f -name '*.png' -print0)
+            exit "$test_status"
+
+      - name: Upload mobile E2E evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: evidencias-mobile-maestro-${{ github.run_id }}
+          path: |
+            mobile/evidencias/e2e/logs/
+            mobile/evidencias/e2e/screenshots/
+          if-no-files-found: warn
+          retention-days: 30

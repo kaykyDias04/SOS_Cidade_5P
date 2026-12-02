@@ -1,0 +1,15 @@
+appId: com.soscidade.mobile
+name: MOB-E2E-SNAP-02 - Navegação para cadastro
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: allow
+- tapOn: "ENTRAR"
+- takeScreenshot:
+    path: 01-tela-login
+- assertVisible: "Entre na sua conta"
+- tapOn: "Cadastre-se"
+- takeScreenshot:
+    path: 02-tela-cadastro
+- assertVisible: "Crie sua conta de Cidadão"
