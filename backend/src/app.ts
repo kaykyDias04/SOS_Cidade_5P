@@ -7,6 +7,7 @@ import swaggerDocument from './swagger.json';
 import authRoutes from './routes/auth.routes';
 import userRoutes from './routes/user.routes';
 import denunciaRoutes from './routes/denuncia.routes';
+import notificacaoRoutes from './routes/notificacao.routes';
 
 const app = express();
 
@@ -59,5 +60,6 @@ app.get('/health', (req, res) => {
 app.use('/auth', authRoutes);
 app.use('/users', userRoutes);
 app.use('/denuncias', denunciaRoutes);
+app.use('/notificacoes', notificacaoRoutes);
 
 export default app;

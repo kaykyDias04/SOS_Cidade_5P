@@ -26,15 +26,28 @@ export interface MockDenuncia {
   updatedAt: Date;
 }
 
+export interface MockNotificacao {
+  id: number;
+  userId: number;
+  denunciaId: number;
+  protocolo: string;
+  situacao: string;
+  mensagem: string;
+  lida: boolean;
+  createdAt: Date;
+}
+
 let initialUsers: MockUser[] = [];
 let initialDenuncias: MockDenuncia[] = [];
 
 let users: MockUser[] = [];
 let denuncias: MockDenuncia[] = [];
+let notificacoes: MockNotificacao[] = [];
 let redisStore = new Map<string, string>();
 
 let nextUserId = 10;
 let nextDenunciaId = 10;
+let nextNotificacaoId = 1;
 
 export function initFixtures() {
   const hashedPassword = bcrypt.hashSync('senha123', 10);
@@ -123,9 +136,11 @@ export function resetMockDb() {
     createdAt: new Date(d.createdAt),
     updatedAt: new Date(d.updatedAt),
   }));
+  notificacoes = [];
   redisStore.clear();
   nextUserId = 20;
   nextDenunciaId = 20;
+  nextNotificacaoId = 1;
 }
 
 export const mockPrisma = {
@@ -258,6 +273,59 @@ export const mockPrisma = {
         throw err;
       }
       return denuncias.splice(idx, 1)[0];
+    }),
+  },
+
+  notificacao: {
+    create: jest.fn(async ({ data }: { data: any }) => {
+      const nova: MockNotificacao = {
+        id: nextNotificacaoId++,
+        userId: data.userId,
+        denunciaId: data.denunciaId,
+        protocolo: data.protocolo,
+        situacao: data.situacao,
+        mensagem: data.mensagem,
+        lida: data.lida ?? false,
+        createdAt: new Date(),
+      };
+      notificacoes.push(nova);
+      return nova;
+    }),
+
+    findMany: jest.fn(async ({ where }: { where?: { userId?: number } } = {}) => {
+      const filtradas =
+        where?.userId === undefined
+          ? notificacoes
+          : notificacoes.filter((n) => n.userId === where.userId);
+      return [...filtradas].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    }),
+
+    findUnique: jest.fn(async ({ where }: { where: { id: number } }) => {
+      return notificacoes.find((n) => n.id === where.id) || null;
+    }),
+
+    update: jest.fn(async ({ where, data }: { where: { id: number }; data: any }) => {
+      const item = notificacoes.find((n) => n.id === where.id);
+      if (!item) {
+        const err: any = new Error('Record to update does not exist.');
+        err.code = 'P2025';
+        throw err;
+      }
+      Object.assign(item, data);
+      return item;
+    }),
+
+    updateMany: jest.fn(async ({ where, data }: { where?: { userId?: number; lida?: boolean }; data: any }) => {
+      let count = 0;
+      for (const n of notificacoes) {
+        const matchUser = where?.userId === undefined || n.userId === where.userId;
+        const matchLida = where?.lida === undefined || n.lida === where.lida;
+        if (matchUser && matchLida) {
+          Object.assign(n, data);
+          count++;
+        }
+      }
+      return { count };
     }),
   },
 };

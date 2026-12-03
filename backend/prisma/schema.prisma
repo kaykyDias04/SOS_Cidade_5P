@@ -10,29 +10,46 @@ datasource db {
 }
 
 model User {
-  id        Int        @id @default(autoincrement())
-  email     String     @unique
-  name      String
-  password  String
-  role      String     @default("DENUNCIANTE")
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
-  denuncias Denuncia[]
+  id           Int           @id @default(autoincrement())
+  email        String        @unique
+  name         String
+  password     String
+  role         String        @default("DENUNCIANTE")
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  denuncias    Denuncia[]
+  notificacoes Notificacao[]
 }
 
 model Denuncia {
-  id                  Int      @id @default(autoincrement())
+  id                  Int           @id @default(autoincrement())
   tipoDenuncia        String
   identificacao       Boolean
   nomeDenunciante     String
   userId              Int?
-  user                User?    @relation(fields: [userId], references: [id])
+  user                User?         @relation(fields: [userId], references: [id])
   bairroOcorrencia    String
   descricaoOcorrencia String
   dataOcorrencia      String
-  protocolo           String   @unique
-  situacao            String   @default("Em Andamento")
-  imagens             String?  // JSON array de base64 data URLs (opcional, máx 4)
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  protocolo           String        @unique
+  situacao            String        @default("Em Andamento")
+  imagens             String?       // JSON array de base64 data URLs (opcional, máx 4)
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+  notificacoes        Notificacao[]
+}
+
+model Notificacao {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  denunciaId Int
+  denuncia   Denuncia @relation(fields: [denunciaId], references: [id], onDelete: Cascade)
+  protocolo  String
+  situacao   String
+  mensagem   String
+  lida       Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@index([userId, lida])
 }
