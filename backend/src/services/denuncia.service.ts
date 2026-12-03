@@ -2,9 +2,11 @@ import { DenunciaRepository } from '../repositories/denuncia.repository';
 import { redisGet, redisSet, redisDel, redisKeys } from '../lib/redis';
 import { encrypt, decrypt } from '../lib/crypto';
 import { validarTransicao, DenunciaNaoEncontradaError } from './situacao';
+import { NotificacaoService } from './notificacao.service';
 
 export class DenunciaService {
   private denunciaRepository = new DenunciaRepository();
+  private notificacaoService = new NotificacaoService();
 
   // Deserializa o campo imagens de string JSON para array
   private parseImagens(d: any) {
@@ -98,8 +100,9 @@ export class DenunciaService {
 
   async updateDenuncia(id: number, data: any) {
     // Mudança de situação passa pela máquina de estados antes de gravar.
+    let atual: any = null;
     if (data.situacao !== undefined) {
-      const atual = await this.denunciaRepository.findById(id);
+      atual = await this.denunciaRepository.findById(id);
       if (!atual) throw new DenunciaNaoEncontradaError();
       validarTransicao(atual.situacao, data.situacao);
     }
@@ -109,6 +112,12 @@ export class DenunciaService {
       updateData.imagens = JSON.stringify(updateData.imagens);
     }
     const denuncia = await this.denunciaRepository.update(id, updateData);
+
+    // Dispara notificação apenas quando a situação muda em denúncia identificada.
+    if (atual && data.situacao !== undefined) {
+      await this.notificacaoService.registrarMudancaStatus(atual, data.situacao);
+    }
+
     await this.clearCache();
     return this.parseImagens(denuncia);
   }
