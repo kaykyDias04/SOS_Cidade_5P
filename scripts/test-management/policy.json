@@ -98,12 +98,23 @@
     "UN-SITUACAO-01",
     "UN-SITUACAO-02",
     "UN-SITUACAO-03",
-    "UN-SITUACAO-04"
+    "UN-SITUACAO-04",
+    "UN-NOT-01",
+    "UN-NOT-02",
+    "UN-NOT-03",
+    "UN-NOT-04",
+    "CT-NOT-01",
+    "CT-NOT-02",
+    "CT-NOT-03",
+    "CT-NOT-04",
+    "CT-NOT-05",
+    "CT-NOT-06"
   ],
   "criticalFiles": [
     "e2e/tests/fluxo-denuncia-cidadao.spec.ts",
     "e2e/tests/gestor-fluxo.spec.ts",
-    "e2e/tests/denunciante-fluxo-completo.spec.ts"
+    "e2e/tests/denunciante-fluxo-completo.spec.ts",
+    "e2e/tests/notificacao-denunciante.spec.ts"
   ],
   "criticalTests": [
     {
@@ -133,6 +144,14 @@
     {
       "file": "e2e/tests/gestor-fluxo.spec.ts",
       "title": "CT-E2E-03: denunciante comum não deve conseguir acessar rota do gestor @smoke"
+    },
+    {
+      "file": "e2e/tests/notificacao-denunciante.spec.ts",
+      "title": "CT-E2E-09: Denunciante recebe notificação quando o Gestor finaliza denúncia identificada e pode marcá-la como lida @smoke"
+    },
+    {
+      "file": "e2e/tests/notificacao-denunciante.spec.ts",
+      "title": "CT-E2E-10: Caso negativo — Denunciante NÃO recebe notificação quando o Gestor finaliza denúncia anônima @smoke"
     }
   ]
 }
