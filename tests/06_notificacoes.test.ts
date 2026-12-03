@@ -92,9 +92,16 @@ describe('SUT API Tests - Módulo 06: Notificações ao Denunciante (/notificaco
   });
 
   it('CT-NOT-03: Caso negativo — NÃO deve gerar notificação quando a transição de status é recusada (409)', async () => {
-    // Fixture id=2 já está Finalizada; tentar voltar para Em Andamento retorna 409
+    // Primeiro finaliza a denúncia identificada id=1 (gera 1 notificação válida).
+    const primeira = await request(app)
+      .patch('/denuncias/1')
+      .set('Authorization', getBearerHeader(tokenGestor))
+      .send({ situacao: 'Finalizada' });
+    expect(primeira.status).toBe(200);
+
+    // Tentar retroceder a mesma denúncia identificada para Em Andamento retorna 409 e não gera nova notificação.
     const patchRes = await request(app)
-      .patch('/denuncias/2')
+      .patch('/denuncias/1')
       .set('Authorization', getBearerHeader(tokenGestor))
       .send({ situacao: 'Em Andamento' });
 
@@ -105,7 +112,7 @@ describe('SUT API Tests - Módulo 06: Notificações ao Denunciante (/notificaco
       .set('Authorization', getBearerHeader(tokenDenunciante));
 
     expect(listRes.status).toBe(200);
-    expect(listRes.body.data).toHaveLength(0);
+    expect(listRes.body.data).toHaveLength(1);
   });
 
   it('CT-NOT-04: Deve permitir ao denunciante marcar sua notificação como lida reduzindo unreadCount para zero', async () => {

@@ -100,11 +100,13 @@ export class DenunciaService {
 
   async updateDenuncia(id: number, data: any) {
     // Mudança de situação passa pela máquina de estados antes de gravar.
-    let atual: any = null;
+    // Guarda snapshot imutável antes do update para preservar situacao anterior.
+    let denunciaAnterior: any = null;
     if (data.situacao !== undefined) {
-      atual = await this.denunciaRepository.findById(id);
-      if (!atual) throw new DenunciaNaoEncontradaError();
-      validarTransicao(atual.situacao, data.situacao);
+      const encontrada = await this.denunciaRepository.findById(id);
+      if (!encontrada) throw new DenunciaNaoEncontradaError();
+      validarTransicao(encontrada.situacao, data.situacao);
+      denunciaAnterior = { ...encontrada };
     }
 
     const updateData = { ...data };
@@ -114,8 +116,8 @@ export class DenunciaService {
     const denuncia = await this.denunciaRepository.update(id, updateData);
 
     // Dispara notificação apenas quando a situação muda em denúncia identificada.
-    if (atual && data.situacao !== undefined) {
-      await this.notificacaoService.registrarMudancaStatus(atual, data.situacao);
+    if (denunciaAnterior && data.situacao !== undefined) {
+      await this.notificacaoService.registrarMudancaStatus(denunciaAnterior, data.situacao);
     }
 
     await this.clearCache();
