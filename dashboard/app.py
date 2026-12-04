@@ -1,3 +1,6 @@
+from __future__ import annotations
+
+import re
 import sys
 from pathlib import Path
 
@@ -11,39 +14,62 @@ if str(ROOT_DIR) not in sys.path:
 
 from ETL import config  # noqa: E402
 
+_IDENTIFICADOR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 st.set_page_config(
-    page_title="Dashboard Climático - Recife (S.O.S Cidade)",
+    page_title="Dashboard Climático — S.O.S Cidade",
     page_icon="🌦️",
     layout="wide",
 )
 
 
+def _formatar_data_extracao(serie: pd.Series) -> str | None:
+    """Formata o timestamp mais recente de `data_extracao` (TIMESTAMPTZ ou string ISO)."""
+    validos = serie.dropna()
+    if validos.empty:
+        return None
+    convertido = pd.to_datetime(validos, utc=True, errors="coerce").dropna()
+    if not convertido.empty:
+        mais_recente = convertido.max()
+        return mais_recente.strftime("%Y-%m-%d %H:%M:%S UTC")
+    return str(validos.iloc[-1])
+
+
 @st.cache_data(ttl=120)
 def carregar_dados_neon() -> pd.DataFrame:
-    """Lê a tabela final `clima_historico` do NeonDB usando a conexão de `config.py`."""
+    """Lê a tabela final `clima_historico` do NeonDB usando a configuração centralizada."""
     if not config.NEON_DATABASE_URL:
         raise ValueError(
-            "Variável NEON_DATABASE_URL não definida. Configure o arquivo .env na raiz ou em ETL/.env."
+            "Variável NEON_DATABASE_URL não definida. Configure o `.env` na raiz ou em `ETL/.env`."
         )
+    if not _IDENTIFICADOR_RE.match(config.NEON_TABLE):
+        raise ValueError(f"Nome de tabela inválido em NEON_TABLE: {config.NEON_TABLE!r}.")
 
-    engine = create_engine(config.NEON_DATABASE_URL)
+    engine = create_engine(config.NEON_DATABASE_URL, pool_pre_ping=True)
     try:
-        query = text(f'SELECT * FROM "{config.NEON_TABLE}" ORDER BY data ASC')
+        query = text(f'SELECT * FROM "{config.NEON_TABLE}" ORDER BY cidade ASC, data ASC')
         with engine.connect() as conn:
             df = pd.read_sql(query, conn)
     finally:
         engine.dispose()
 
-    df["data"] = pd.to_datetime(df["data"])
+    if not df.empty:
+        df["data"] = pd.to_datetime(df["data"])
+        if "cidade" not in df.columns:
+            df["cidade"] = config.ETL_CIDADE
+        else:
+            df["cidade"] = df["cidade"].fillna(config.ETL_CIDADE).astype(str).str.strip().str.lower()
+        if "data_extracao" in df.columns:
+            df["data_extracao"] = pd.to_datetime(df["data_extracao"], utc=True, errors="coerce")
     return df
 
 
 def main() -> None:
-    st.title("🌦️ Monitoramento Climático de Recife — S.O.S Cidade")
+    st.title("🌦️ Monitoramento Climático — S.O.S Cidade")
     st.markdown(
         "Painel analítico conectado ao **NeonDB (PostgreSQL)** alimentado pela pipeline "
-        "orquestrada com **Prefect** (`API Open-Meteo → MongoDB Atlas → Transformação → NeonDB`)."
+        "idempotente orquestrada com **Prefect** "
+        "(`Open-Meteo Archive → MongoDB Atlas [Bronze] → Transformação → NeonDB [Prata]`)."
     )
 
     try:
@@ -53,8 +79,8 @@ def main() -> None:
             f"Não foi possível carregar a tabela `{config.NEON_TABLE}` do NeonDB: {exc}"
         )
         st.info(
-            "Verifique se a variável `NEON_DATABASE_URL` está configurada no `.env` "
-            "e se a pipeline (`python ETL/flow_prefect.py` ou `python ETL/run_etl.py`) já foi executada."
+            "Verifique se `NEON_DATABASE_URL` está configurada no `.env` da raiz (ou `ETL/.env`) "
+            "e se a pipeline (`python ETL/flow_prefect.py`) já foi executada."
         )
         return
 
@@ -65,8 +91,28 @@ def main() -> None:
     # ---------------- Barra Lateral: Filtros ----------------
     st.sidebar.header("🔎 Filtros")
 
-    data_min = df["data"].min().date()
-    data_max = df["data"].max().date()
+    cidades_disponiveis = sorted(df["cidade"].dropna().unique().tolist())
+    opcoes_cidades = ["Todas"] + cidades_disponiveis if len(cidades_disponiveis) > 1 else cidades_disponiveis
+    indice_padrao = (
+        opcoes_cidades.index(config.ETL_CIDADE)
+        if config.ETL_CIDADE in opcoes_cidades
+        else 0
+    )
+    cidade_selecionada = st.sidebar.selectbox(
+        "Cidade",
+        options=opcoes_cidades,
+        index=indice_padrao,
+        format_func=lambda c: "Todas as cidades" if c == "Todas" else c.title(),
+    )
+
+    df_cidade = (
+        df.copy()
+        if cidade_selecionada == "Todas"
+        else df[df["cidade"] == cidade_selecionada].copy()
+    )
+
+    data_min = df_cidade["data"].min().date()
+    data_max = df_cidade["data"].max().date()
 
     intervalo_datas = st.sidebar.date_input(
         "Período de análise",
@@ -91,8 +137,16 @@ def main() -> None:
         ],
     )
 
-    temp_min_global = float(df["temp_media_c"].dropna().min()) if df["temp_media_c"].notna().any() else 20.0
-    temp_max_global = float(df["temp_media_c"].dropna().max()) if df["temp_media_c"].notna().any() else 35.0
+    temp_min_global = (
+        float(df_cidade["temp_media_c"].dropna().min())
+        if df_cidade["temp_media_c"].notna().any()
+        else 20.0
+    )
+    temp_max_global = (
+        float(df_cidade["temp_media_c"].dropna().max())
+        if df_cidade["temp_media_c"].notna().any()
+        else 35.0
+    )
 
     if temp_min_global < temp_max_global:
         faixa_temp = st.sidebar.slider(
@@ -106,8 +160,9 @@ def main() -> None:
         faixa_temp = (temp_min_global, temp_max_global)
 
     # Aplicação dos filtros
-    df_filtrado = df[
-        (df["data"].dt.date >= inicio_filtro) & (df["data"].dt.date <= fim_filtro)
+    df_filtrado = df_cidade[
+        (df_cidade["data"].dt.date >= inicio_filtro)
+        & (df_cidade["data"].dt.date <= fim_filtro)
     ].copy()
 
     if condicao_chuva == "Apenas dias com chuva (> 0 mm)":
@@ -123,17 +178,19 @@ def main() -> None:
         )
     ]
 
-    if "data_extracao" in df.columns and df["data_extracao"].notna().any():
-        ultima_extracao = str(df["data_extracao"].dropna().iloc[-1])
-        st.sidebar.caption(f"Última carga (`data_extracao`): `{ultima_extracao}`")
-    st.sidebar.caption(f"Total de registros no NeonDB: **{len(df)}**")
+    if "data_extracao" in df_cidade.columns:
+        ultima_extracao = _formatar_data_extracao(df_cidade["data_extracao"])
+        if ultima_extracao:
+            st.sidebar.caption(f"Última carga (`data_extracao`): `{ultima_extracao}`")
+    st.sidebar.caption(f"Total de registros no NeonDB: **{len(df)}** ({len(cidades_disponiveis)} cidade(s))")
 
     if df_filtrado.empty:
         st.warning("Nenhum registro encontrado para os filtros selecionados.")
         return
 
     # ---------------- Indicadores (st.metric) ----------------
-    st.subheader("📊 Indicadores do Período Selecionado")
+    rotulo_cidade = "Todas as cidades" if cidade_selecionada == "Todas" else cidade_selecionada.title()
+    st.subheader(f"📊 Indicadores do Período — {rotulo_cidade}")
     col1, col2, col3, col4 = st.columns(4)
 
     temp_media_periodo = df_filtrado["temp_media_c"].mean()
@@ -145,7 +202,7 @@ def main() -> None:
     col1.metric(
         label="Temperatura Média",
         value=f"{temp_media_periodo:.1f} °C" if pd.notna(temp_media_periodo) else "N/D",
-        delta=f"{len(df_filtrado)} dias filtrados",
+        delta=f"{len(df_filtrado)} registro(s) filtrado(s)",
         delta_color="off",
     )
     col2.metric(
@@ -171,13 +228,19 @@ def main() -> None:
     st.divider()
 
     # ---------------- Gráficos ----------------
+    df_series = (
+        df_filtrado.groupby("data", as_index=True)[
+            ["temp_max_c", "temp_media_c", "temp_min_c", "precipitacao_mm"]
+        ]
+        .mean()
+        .sort_index()
+    )
+
     aba_temp, aba_chuva = st.columns(2)
 
     with aba_temp:
         st.subheader("🌡️ Evolução Diária das Temperaturas (°C)")
-        df_chart_temp = df_filtrado.set_index("data")[
-            ["temp_max_c", "temp_media_c", "temp_min_c"]
-        ].rename(
+        df_chart_temp = df_series[["temp_max_c", "temp_media_c", "temp_min_c"]].rename(
             columns={
                 "temp_max_c": "Máxima (°C)",
                 "temp_media_c": "Média (°C)",
@@ -188,7 +251,7 @@ def main() -> None:
 
     with aba_chuva:
         st.subheader("🌧️ Precipitação Diária Acumulada (mm)")
-        df_chart_chuva = df_filtrado.set_index("data")[["precipitacao_mm"]].rename(
+        df_chart_chuva = df_series[["precipitacao_mm"]].rename(
             columns={"precipitacao_mm": "Precipitação (mm)"}
         )
         st.bar_chart(df_chart_chuva)
@@ -196,12 +259,15 @@ def main() -> None:
     st.divider()
 
     # ---------------- Tabela de Dados ----------------
-    st.subheader("📋 Dados da Tabela Final (`clima_historico` no NeonDB)")
+    st.subheader(f"📋 Dados da Tabela Final (`{config.NEON_TABLE}` no NeonDB)")
     df_exibicao = df_filtrado.copy()
     df_exibicao["data"] = df_exibicao["data"].dt.strftime("%Y-%m-%d")
+    if "data_extracao" in df_exibicao.columns:
+        df_exibicao["data_extracao"] = df_exibicao["data_extracao"].apply(
+            lambda v: v.strftime("%Y-%m-%d %H:%M:%S UTC") if pd.notna(v) else None
+        )
     st.dataframe(df_exibicao, use_container_width=True, hide_index=True)
 
 
 if __name__ == "__main__":
     main()
-

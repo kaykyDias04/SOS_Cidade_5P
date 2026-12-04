@@ -1,6 +1,13 @@
-# Servidor MCP: Clima + Gemini
+# Servidor MCP — Inteligência Climática S.O.S Cidade (NeonDB + Gemini)
 
-Servidor MCP (FastMCP) conectado ao banco Neon/PostgreSQL. A conexão `NEON_DATABASE_URL` é lida de `ETL/.env`; a chave do Gemini é lida de `MCP/.env`.
+Servidor **Model Context Protocol (FastMCP)** em modo estritamente **somente leitura**, integrado ao PostgreSQL no **NeonDB** e ao **Google Gemini (`gemini-2.5-flash`)** para consultas analíticas sobre clima histórico e correlação anonimizada com denúncias urbanas.
+
+## Segurança e Arquitetura
+
+- **Credenciais centralizadas:** lê variáveis via `ETL/config.py` com prioridade para `.env` na raiz do repositório (veja `../.env.example`) e fallback para `ETL/.env` e `MCP/.env`.
+- **Allowlist estrita de relações:** somente `clima_historico` e `vw_denuncias_clima` (configurável via `MCP_ALLOWED_RELATIONS`) podem ser listadas, descritas, contadas ou consultadas via SQL. Tabelas operacionais/PII (`User`, `Denuncia`, `Notificacao`, `_prisma_migrations`, `pg_catalog`, `information_schema`) são bloqueadas.
+- **Conexões eficientes:** `esquema_completo()`, `descrever_tabela()` e `contar_linhas()` executam em **1 única conexão SSL** somente leitura.
+- **Proteção contra excesso de linhas:** `BancoComLimite` utiliza `cursor.fetchmany(limite + 1)` e devolve `{linhas, total_retornado, limite, truncado, aviso}`, evitando respostas distorcidas do Gemini quando há truncamento.
 
 ## Como rodar (PowerShell)
 
@@ -9,33 +16,29 @@ cd MCP
 python -m venv .venv
 .\.venv\Scripts\activate
 pip install -r requirements.txt
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-# Configure GEMINI_API_KEY em .env; preserve NEON_DATABASE_URL em ../ETL/.env.
-python cliente_teste.py  # teste pelo terminal
-fastmcp dev inspector servidor.py  # interface visual
+# Configure NEON_DATABASE_URL e GEMINI_API_KEY no `.env` da raiz (ou em MCP/.env)
+python cliente_teste.py             # teste interativo pelo terminal
+fastmcp dev inspector servidor.py   # interface visual MCP Inspector
 ```
 
-## Ferramentas
+## Ferramentas MCP expostas
 
-`listar_tabelas`, `descrever_tabela`, `executar_select`, `contar_linhas` (Ex. 1) e `perguntar_ao_banco`.
+| Ferramenta | Descrição |
+|---|---|
+| `listar_tabelas` | Lista as relações analíticas permitidas presentes no NeonDB |
+| `descrever_tabela(tabela)` | Retorna colunas e tipos de uma relação permitida |
+| `contar_linhas(tabela)` | Conta registros de uma relação permitida |
+| `executar_select(sql)` | Executa `SELECT` validado com limite (`fetchmany`) e sinalização de `truncado` |
+| `perguntar_ao_banco(pergunta)` | Gera SQL seguro com Gemini, executa no NeonDB e explica o resultado |
 
-`perguntar_ao_banco` também requer acesso habilitado à Gemini API. As demais ferramentas consultam o Neon diretamente.
-No prompt do `cliente_teste.py`, digite `listar tabelas` para consultar sem chamar o Gemini.
-Digite `descrever tabelas` para listar as colunas e os tipos de todas as tabelas sem chamar o Gemini.
-Digite `contar linhas` para mostrar a quantidade de linhas de cada tabela sem chamar o Gemini.
-
-## Exercícios
-
-1. `contar_linhas` em `servidor.py`, validando o nome da tabela contra a lista real.
-2. `GEMINI_MODEL` lido do `.env` em `servidor.py`, padrão `gemini-2.5-flash`.
-3. `BancoComLimite(BancoNeon)` limita os resultados de `consultar` a 10 linhas.
+Comandos diretos no `cliente_teste.py` (sem acionar a API do Gemini): `listar tabelas`, `descrever tabelas` e `contar linhas`.
 
 ## Conectar no Claude Desktop / VS Code
 
 ```json
 {
   "mcpServers": {
-    "clima-gemini": {
+    "sos-cidade-clima": {
       "command": "C:\\caminho\\do\\repo\\MCP\\.venv\\Scripts\\python.exe",
       "args": ["C:\\caminho\\do\\repo\\MCP\\servidor.py"]
     }

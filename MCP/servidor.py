@@ -1,65 +1,81 @@
-import os
+from __future__ import annotations
+
+import sys
 from pathlib import Path
 
-from dotenv import dotenv_values, load_dotenv
 from fastmcp import FastMCP
 
-from assistente import AssistenteGemini
-from banco import BancoComLimite
+PASTA_MCP = Path(__file__).resolve().parent
+RAIZ_REPO = PASTA_MCP.parent
+for caminho in (str(PASTA_MCP), str(RAIZ_REPO)):
+    if caminho not in sys.path:
+        sys.path.insert(0, caminho)
 
-PASTA = Path(__file__).resolve().parent
+from ETL import config  # noqa: E402
+from assistente import AssistenteGemini  # noqa: E402
+from banco import BancoComLimite  # noqa: E402
 
-# 1) Lê a chave do Gemini no .env do MCP e a conexão Neon no .env do ETL.
-#    O caminho é fixo ao lado deste arquivo: o app de IA pode iniciar o servidor de qualquer pasta.
-load_dotenv(PASTA / ".env")
-config_etl = dotenv_values(PASTA.parent / "ETL" / ".env")
-
-# 2) Cria os objetos que fazem o trabalho de verdade
-neon_database_url = os.getenv("NEON_DATABASE_URL") or config_etl.get("NEON_DATABASE_URL")
-banco = BancoComLimite(neon_database_url)
-
-gemini = AssistenteGemini(
-    os.getenv("GEMINI_API_KEY"),
-    os.getenv("GEMINI_MODEL") or "gemini-2.5-flash",
+# 1) Credenciais e políticas centralizadas via ETL/config.py (.env raiz -> ETL/.env -> MCP/.env)
+banco = BancoComLimite(
+    database_url=config.NEON_PSYCOPG2_URL,
+    limite=config.MCP_RESULT_LIMIT,
+    tabelas_permitidas=config.MCP_ALLOWED_RELATIONS,
 )
 
-# 3) Cria o servidor MCP
-mcp = FastMCP("Servidor Clima + Gemini")
+gemini = AssistenteGemini(
+    chave_api=config.GEMINI_API_KEY,
+    modelo=config.GEMINI_MODEL,
+)
+
+# 2) Cria o servidor MCP somente leitura para inteligência climática do S.O.S Cidade
+mcp = FastMCP("S.O.S Cidade — Servidor MCP Clima + Gemini")
 
 
-# 4) Cada função com @mcp.tool vira uma ferramenta disponível para a IA.
-#    A docstring é a descrição que a IA lê para saber quando usar a ferramenta.
 @mcp.tool
 def listar_tabelas() -> list[str]:
-    """Lista as tabelas existentes no banco de dados."""
+    """Lista as tabelas e views analíticas permitidas no banco NeonDB (sem tabelas de PII)."""
     return banco.listar_tabelas()
 
 
 @mcp.tool
 def descrever_tabela(tabela: str) -> list[dict]:
-    """Mostra as colunas e os tipos de uma tabela."""
+    """Mostra as colunas e os tipos de uma tabela ou view analítica permitida."""
     return banco.descrever_tabela(tabela)
 
 
 @mcp.tool
-def executar_select(sql: str) -> list[dict]:
-    """Executa um comando SELECT no banco e devolve as linhas (no máximo 10)."""
+def executar_select(sql: str) -> dict:
+    """Executa SELECT somente leitura nas relações permitidas (até o limite configurado, sinalizando truncamento)."""
     return banco.consultar(sql)
 
 
 @mcp.tool
 def contar_linhas(tabela: str) -> int:
-    """Conta quantas linhas uma tabela possui."""
+    """Conta quantas linhas uma tabela ou view analítica permitida possui."""
     return banco.contar_linhas(tabela)
 
 
 @mcp.tool
 def perguntar_ao_banco(pergunta: str) -> dict:
-    """Responde uma pergunta em português: o Gemini gera o SQL, o banco executa e o Gemini explica."""
-    sql = gemini.gerar_sql(pergunta, banco.esquema_completo())
-    dados = banco.consultar(sql)
-    resposta = gemini.explicar_resultado(pergunta, dados)
-    return {"sql": sql, "dados": dados, "resposta": resposta}
+    """Responde uma pergunta analítica em português sobre clima e denúncias anonimizadas usando Gemini + NeonDB."""
+    esquema = banco.esquema_completo()
+    if not esquema.strip():
+        raise RuntimeError(
+            "Nenhuma relação analítica permitida foi encontrada no NeonDB "
+            f"({', '.join(banco.tabelas_permitidas)})."
+        )
+    sql = gemini.gerar_sql(pergunta, esquema)
+    resultado = banco.consultar(sql)
+    resposta = gemini.explicar_resultado(pergunta, resultado)
+    return {
+        "sql": sql,
+        "dados": resultado["linhas"],
+        "total_retornado": resultado["total_retornado"],
+        "limite": resultado["limite"],
+        "truncado": resultado["truncado"],
+        "aviso": resultado["aviso"],
+        "resposta": resposta,
+    }
 
 
 if __name__ == "__main__":
