@@ -1,12 +1,22 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
+import os
 import sys
 from pathlib import Path
+from typing import Iterator
 
+import httpx
 import pandas as pd
 from prefect import flow, get_run_logger, task
 from prefect.schedules import Cron
+from prefect.settings import (
+    PREFECT_API_URL,
+    PREFECT_SERVER_ALLOW_EPHEMERAL_MODE,
+    get_current_settings,
+    temporary_settings,
+)
 
 etl_dir = Path(__file__).resolve().parent
 if str(etl_dir) not in sys.path:
@@ -176,6 +186,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help=f"Cidade alvo da extração (padrão: {config.ETL_CIDADE}).",
     )
     parser.add_argument(
+        "--ephemeral",
+        action="store_true",
+        help=(
+            "Executa o flow usando servidor efêmero local do Prefect (ignora PREFECT_API_URL "
+            "do perfil local, sem exigir `prefect server start`)."
+        ),
+    )
+    parser.add_argument(
         "--serve",
         action="store_true",
         help="Inicia o runner agendado do Prefect (.serve) em vez de executar uma única vez.",
@@ -198,8 +216,81 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
+@contextmanager
+def _contexto_prefect_efemero() -> Iterator[None]:
+    """Desativa PREFECT_API_URL temporariamente e habilita o servidor efêmero do Prefect."""
+    api_url_anterior = os.environ.pop("PREFECT_API_URL", None)
+    try:
+        with temporary_settings(
+            {
+                PREFECT_API_URL: None,
+                PREFECT_SERVER_ALLOW_EPHEMERAL_MODE: True,
+            }
+        ):
+            yield
+    finally:
+        if api_url_anterior is not None:
+            os.environ["PREFECT_API_URL"] = api_url_anterior
+
+
+def _obter_prefect_api_url_atual() -> str | None:
+    try:
+        url = get_current_settings().api.url
+        return str(url) if url else None
+    except Exception:
+        return os.getenv("PREFECT_API_URL")
+
+
+def _eh_erro_conexao_prefect_api(exc: BaseException) -> bool:
+    """Identifica falhas de conexão com a API do Prefect (ex.: http://127.0.0.1:4200/api/)."""
+    atual: BaseException | None = exc
+    visitados: set[int] = set()
+    while atual is not None and id(atual) not in visitados:
+        visitados.add(id(atual))
+        msg = str(atual)
+        if "Failed to reach API at" in msg:
+            return True
+        if isinstance(atual, (httpx.ConnectError, ConnectionRefusedError)):
+            if any(token in msg for token in ("4200", "/api", "prefect")):
+                return True
+            request = getattr(atual, "request", None)
+            if request is not None and ("4200" in str(request.url) or "/api" in str(request.url)):
+                return True
+        atual = atual.__cause__ or atual.__context__
+    return False
+
+
+def _mensagem_prefect_api_indisponivel(api_url: str | None, *, modo_serve: bool = False) -> str:
+    alvo = api_url or "http://127.0.0.1:4200/api"
+    linhas = [
+        f"[Prefect] Não foi possível conectar à API do Prefect em {alvo}.",
+        "O perfil local do Prefect aponta para essa API, mas o servidor não está em execução.",
+        "",
+        "Como resolver:",
+        "  1) Inicie o servidor local do Prefect em outro terminal:",
+        r"     .\ETL\.venv\Scripts\prefect.exe server start",
+    ]
+    if not modo_serve:
+        linhas.extend(
+            [
+                "  2) Ou execute esta pipeline em modo efêmero (sem precisar subir o servidor):",
+                r"     .\ETL\.venv\Scripts\python.exe ETL\flow_prefect.py --ephemeral",
+                "  3) Ou execute a ETL diretamente sem Prefect:",
+                r"     .\ETL\.venv\Scripts\python.exe ETL\run_etl.py",
+            ]
+        )
+    return "\n".join(linhas)
+
+
 def main(argv: list[str] | None = None) -> None:
-    args = build_arg_parser().parse_args(argv)
+    parser = build_arg_parser()
+    args = parser.parse_args(argv)
+
+    if args.serve and args.ephemeral:
+        parser.error(
+            "--ephemeral não pode ser combinado com --serve. "
+            r"Para agendamento contínuo, inicie o servidor com `.\ETL\.venv\Scripts\prefect.exe server start`."
+        )
 
     if args.serve:
         schedule = Cron(args.cron, timezone=args.timezone)
@@ -209,22 +300,53 @@ def main(argv: list[str] | None = None) -> None:
         if args.data_fim:
             parameters["data_fim"] = args.data_fim
 
-        pipeline_clima.serve(
-            name=args.deployment_name,
-            schedule=schedule,
-            parameters=parameters,
-            description=(
-                "Pipeline climática diária idempotente (Open-Meteo -> MongoDB Bronze -> NeonDB Prata)."
-            ),
-            tags=["etl", "clima", "sos-cidade"],
-        )
+        try:
+            pipeline_clima.serve(
+                name=args.deployment_name,
+                schedule=schedule,
+                parameters=parameters,
+                description=(
+                    "Pipeline climática diária idempotente (Open-Meteo -> MongoDB Bronze -> NeonDB Prata)."
+                ),
+                tags=["etl", "clima", "sos-cidade"],
+            )
+        except Exception as exc:
+            if _eh_erro_conexao_prefect_api(exc):
+                print(
+                    _mensagem_prefect_api_indisponivel(
+                        _obter_prefect_api_url_atual(), modo_serve=True
+                    ),
+                    file=sys.stderr,
+                )
+                raise SystemExit(1) from exc
+            raise
         return
 
-    pipeline_clima(
-        data_inicio=args.data_inicio,
-        data_fim=args.data_fim,
-        cidade=args.cidade,
-    )
+    if args.ephemeral:
+        with _contexto_prefect_efemero():
+            pipeline_clima(
+                data_inicio=args.data_inicio,
+                data_fim=args.data_fim,
+                cidade=args.cidade,
+            )
+        return
+
+    try:
+        pipeline_clima(
+            data_inicio=args.data_inicio,
+            data_fim=args.data_fim,
+            cidade=args.cidade,
+        )
+    except Exception as exc:
+        if _eh_erro_conexao_prefect_api(exc):
+            print(
+                _mensagem_prefect_api_indisponivel(
+                    _obter_prefect_api_url_atual(), modo_serve=False
+                ),
+                file=sys.stderr,
+            )
+            raise SystemExit(1) from exc
+        raise
 
 
 if __name__ == "__main__":

@@ -179,7 +179,7 @@ NeonDB PostgreSQL — Camada Prata (`clima_historico`, PK `(data, cidade)`, UPSE
 - `ETL/extract.py`: classe `Extract` com `MongoClient` sob demanda (*lazy*), extração da Open-Meteo Archive com carimbo `data_extracao` (UTC ISO-8601) e leitura da carga mais recente no MongoDB (`extract_latest_from_mongo`).
 - `ETL/transform.py`: classe `Transform` — seleciona a carga mais recente, rejeita batches vazios, datas nulas e duplicatas `(data, cidade)`, preserva valores ausentes como `NULL` (nunca `fillna(0)`), normaliza `data_extracao` para `TIMESTAMPTZ` e valida volumetria Bronze vs. Prata.
 - `ETL/load.py`: classe `Load` com `MongoClient` *lazy* (não abre conexão Mongo ao gravar no NeonDB). Cria/migra defensivamente `clima_historico` com `PRIMARY KEY (data, cidade)`, `data_extracao TIMESTAMPTZ` e índice `(cidade, data)`, executa **`INSERT ... ON CONFLICT (data, cidade) DO UPDATE`** (idempotente, preservando histórico acumulado) e confirma volumetria no recorte carregado.
-- `ETL/flow_prefect.py`: orquestração com **Prefect** (`@task` com `retries=3, retry_delay_seconds=10` nas etapas de rede e `@flow` `pipeline-clima-recife`), suportando execução sob demanda (`--inicio`, `--fim`, `--cidade`) e agendamento contínuo via `--serve` com cron diário `"0 6 * * *"` (`America/Recife`).
+- `ETL/flow_prefect.py`: orquestração com **Prefect** (`@task` com `retries=3, retry_delay_seconds=10` nas etapas de rede e `@flow` `pipeline-clima-recife`), suportando execução sob demanda (`--inicio`, `--fim`, `--cidade`), modo efêmero local (`--ephemeral`, sem depender de `prefect server start`) e agendamento contínuo via `--serve` com cron diário `"0 6 * * *"` (`America/Recife`).
 - `ETL/run_etl.py`: executor direto da pipeline via CLI com suporte aos mesmos argumentos de janela dinâmica e cidade.
 - `MCP/`: servidor **FastMCP** somente leitura (`servidor.py`, `banco.py`, `assistente.py`, `cliente_teste.py`) conectado ao NeonDB e ao **Gemini (`gemini-2.5-flash`)**:
   - **Allowlist estrita:** somente `clima_historico` e `vw_denuncias_clima` podem ser listadas, descritas, contadas ou consultadas via SQL (bloqueando `User`, `Denuncia`, `Notificacao` e catálogos internos).
@@ -203,30 +203,43 @@ NeonDB PostgreSQL — Camada Prata (`clima_historico`, PK `(data, cidade)`, UPSE
    ```powershell
    pip install -r ETL/requirements.txt
    ```
-3. Execute a pipeline ETL sob demanda (janela dinâmica de 90 dias alinhada a 2026+) ou com datas explícitas:
+3. Execute a pipeline ETL sob demanda (janela dinâmica de 90 dias alinhada a 2026+) ou com datas explícitas.
+   - Se o perfil local do Prefect apontar para `http://127.0.0.1:4200/api`, inicie o servidor em outro terminal com `.\ETL\.venv\Scripts\prefect.exe server start` **ou** passe `--ephemeral` (também é possível rodar diretamente via `ETL/run_etl.py`):
    ```powershell
-   python ETL/flow_prefect.py
-   python ETL/flow_prefect.py --inicio 2026-01-01 --fim 2026-12-02 --cidade recife
+   # Opção A: com servidor Prefect local rodando em outro terminal (`prefect server start`)
+   .\ETL\.venv\Scripts\python.exe ETL\flow_prefect.py --inicio 2026-01-01 --fim 2026-12-02 --cidade recife
+
+   # Opção B: sem precisar subir servidor Prefect separado (modo efêmero)
+   .\ETL\.venv\Scripts\python.exe ETL\flow_prefect.py --ephemeral --inicio 2026-01-01 --fim 2026-12-02 --cidade recife
+
+   # Opção C: execução direta sem Prefect
+   .\ETL\.venv\Scripts\python.exe ETL\run_etl.py --inicio 2026-01-01 --fim 2026-12-02 --cidade recife
    ```
-4. Para manter o agendamento diário no **Prefect** (`06:00 America/Recife`):
+4. Para manter o agendamento diário no **Prefect** (`06:00 America/Recife`, exige `prefect server start` ativo):
    ```powershell
-   python ETL/flow_prefect.py --serve
+   .\ETL\.venv\Scripts\python.exe ETL\flow_prefect.py --serve
    ```
-5. Inicie o **Dashboard Streamlit** a partir da raiz do projeto:
+5. Para aplicar migrations do Backend no NeonDB, popular dados de demonstração e subir a API direto da raiz do repositório (com `backend/.env` ou `.env` raiz configurados):
+   ```powershell
+   npm --prefix backend run migrate:deploy
+   npm --prefix backend run seed:demo
+   npm --prefix backend run dev
+   ```
+6. Inicie o **Dashboard Streamlit** a partir da raiz do projeto:
    ```powershell
    python -m streamlit run dashboard/app.py
    ```
-6. Teste o **Servidor MCP** (consultas analíticas somente leitura + Gemini):
+7. Teste o **Servidor MCP** (consultas analíticas somente leitura + Gemini):
    ```powershell
    pip install -r MCP/requirements.txt
    python MCP/cliente_teste.py
    ```
-7. Execute o exemplo isolado em **PySpark** via Docker:
+8. Execute o exemplo isolado em **PySpark** via Docker:
    ```powershell
    docker build -t sos-cidade-spark ETL/spark_example
    docker run --rm sos-cidade-spark
    ```
-8. Execute os testes unitários da stack de dados (`ETL/` + `MCP/`):
+9. Execute os testes unitários da stack de dados (`ETL/` + `MCP/`):
    ```powershell
-   python -m unittest discover -s ETL/tests -v
+   .\ETL\.venv\Scripts\python.exe -m unittest discover -s ETL/tests -v
    ```

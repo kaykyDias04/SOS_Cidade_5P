@@ -293,9 +293,50 @@ class TestPrefectConfig(unittest.TestCase):
             ["--serve", "--cron", "0 6 * * *", "--timezone", "America/Recife", "--cidade", "recife"]
         )
         self.assertTrue(args.serve)
+        self.assertFalse(args.ephemeral)
         sched = Cron(args.cron, timezone=args.timezone)
         self.assertEqual(sched.cron, "0 6 * * *")
         self.assertEqual(sched.timezone, "America/Recife")
+
+    def test_prefect_flag_ephemeral_limpa_api_url(self) -> None:
+        from io import StringIO
+        from ETL import flow_prefect
+        from prefect.settings import get_current_settings
+
+        observado: dict[str, object] = {}
+
+        def _fake_pipeline(**kwargs):
+            observado["kwargs"] = kwargs
+            observado["env_api_url"] = os.getenv("PREFECT_API_URL")
+            observado["settings_api_url"] = get_current_settings().api.url
+            return 5
+
+        with patch.dict(os.environ, {"PREFECT_API_URL": "http://127.0.0.1:4200/api"}, clear=False):
+            with patch.object(flow_prefect, "pipeline_clima", side_effect=_fake_pipeline):
+                flow_prefect.main(
+                    ["--ephemeral", "--inicio", "2026-01-01", "--fim", "2026-03-31", "--cidade", "recife"]
+                )
+            self.assertEqual(os.getenv("PREFECT_API_URL"), "http://127.0.0.1:4200/api")
+
+        self.assertIsNone(observado["env_api_url"])
+        self.assertIsNone(observado["settings_api_url"])
+        self.assertEqual(
+            observado["kwargs"],
+            {"data_inicio": "2026-01-01", "data_fim": "2026-03-31", "cidade": "recife"},
+        )
+
+        # Quando a API local recusa conexão sem --ephemeral, exibe orientação clara em português
+        stderr_buf = StringIO()
+        erro_api = RuntimeError("Failed to reach API at http://127.0.0.1:4200/api/")
+        with patch.object(flow_prefect, "pipeline_clima", side_effect=erro_api):
+            with patch("sys.stderr", stderr_buf):
+                with self.assertRaises(SystemExit) as cm:
+                    flow_prefect.main(["--inicio", "2026-01-01", "--fim", "2026-03-31"])
+        self.assertEqual(cm.exception.code, 1)
+        msg = stderr_buf.getvalue()
+        self.assertIn("prefect.exe server start", msg)
+        self.assertIn("--ephemeral", msg)
+        self.assertIn("run_etl.py", msg)
 
 
 class _FakeCursor:

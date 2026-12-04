@@ -1,3 +1,4 @@
+import './config/load-env';
 import app from './app';
 import { startCronJobs } from './jobs/cron';
 
