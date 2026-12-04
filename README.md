@@ -152,65 +152,81 @@ Todas as chamadas exigem autenticacao (exceto login/cadastro). Os dados tecnicos
 
 ---
 
-## Pipeline de Dados (ETL), Orquestração (Prefect) e Dashboard (Streamlit)
+## Pipeline de Dados (ETL), Inteligência Climática, MCP e Dashboard
 
-O módulo de dados do projeto coleta o histórico meteorológico diário da cidade do **Recife** a partir da API pública **Open-Meteo Archive**, armazena os dados brutos no **MongoDB Atlas** (camada Bronze), realiza o tratamento e validação em Python com orientação a objetos (`Extract`, `Transform`, `Load`) e persiste os dados estruturados no **NeonDB (PostgreSQL em nuvem)**, alimentando um dashboard interativo em **Streamlit**.
+A camada de dados do **S.O.S Cidade** integra dados meteorológicos históricos da API pública **Open-Meteo Archive** às ocorrências urbanas do Recife em uma arquitetura ponta a ponta:
 
-### Fluxo da Arquitetura de Dados
+### Fluxo Completo da Arquitetura de Dados
 
 ```text
-API Open-Meteo (JSON Bruto + data_extracao)
+API Open-Meteo Archive (JSON Bruto + data_extracao UTC)
         ↓
-MongoDB Atlas (Camada Bronze — histórico preservado sem apagar cargas anteriores)
+MongoDB Atlas — Camada Bronze (histórico preservado, sem apagar cargas anteriores)
         ↓
-Transformação (Lê apenas a carga mais recente por data_extracao, trata nulos e valida volumetria)
+Transformação Python/Pandas (validação de nulos, datas, duplicatas e volumetria)
         ↓
-NeonDB PostgreSQL (Tabela final: clima_historico)
-        ↓
-Dashboard Streamlit (dashboard/app.py)
+NeonDB PostgreSQL — Camada Prata (`clima_historico`, PK `(data, cidade)`, UPSERT idempotente)
+        + View analítica anonimizada (`vw_denuncias_clima`, sem PII / sem tabela `User`)
+        ├──▶ Backend S.O.S Cidade (`/clima/*` + Assistente IA) ──▶ Web (`/inteligencia-climatica` + "Perguntar aos Dados") & Mobile (Expo)
+        ├──▶ Servidor MCP (`MCP/`) — FastMCP + Gemini (`gemini-2.5-flash`) com allowlist segura
+        └──▶ Dashboard Analítico Streamlit (`dashboard/app.py`)
 ```
 
-### Estrutura dos Arquivos de Dados
+### Estrutura dos Módulos de Dados
 
-- `ETL/config.py`: Lê o arquivo `.env` uma única vez (tanto na raiz quanto em `ETL/.env`) e centraliza as variáveis `MONGODB_URI`, `NEON_DATABASE_URL`, `MONGO_DB`, `MONGO_COLLECTION` e `NEON_TABLE`. Nenhum outro arquivo chama `os.getenv`.
-- `ETL/extract.py`: Classe `Extract` — extrai os dados climáticos da API Open-Meteo marcando cada carga com `data_extracao` (UTC ISO-8601) e recupera apenas a carga mais recente do MongoDB Atlas (`extract_latest_from_mongo`).
-- `ETL/transform.py`: Classe `Transform` — seleciona a carga mais recente por `data_extracao`, transforma todas as listas paralelas de `daily` sem descartar registros, trata valores ausentes como `NULL` e compara a quantidade de registros da camada Bronze com o DataFrame transformado.
-- `ETL/load.py`: Classe `Load` — insere o JSON bruto no MongoDB Atlas preservando cargas anteriores e grava o DataFrame transformado no NeonDB (`clima_historico`), conferindo via `SELECT COUNT(*)` se o total gravado coincide com a camada Bronze.
-- `ETL/flow_prefect.py`: Orquestração da pipeline com o **Prefect** utilizando `@task` (`extrair_api_open_meteo`, `carregar_mongodb_atlas`, `extrair_mongodb_atlas`, `transformar_clima`, `carregar_neondb`) e `@flow` (`pipeline-clima-recife`), garantindo a ordem de execução e dependências (`wait_for`).
-- `dashboard/app.py`: Aplicação **Streamlit** conectada ao NeonDB usando a configuração de `ETL/config.py`, com filtros interativos, indicadores (`st.metric`) e gráficos de séries temporais.
+- `.env.example` (raiz): modelo centralizado com credenciais de MongoDB Atlas, NeonDB PostgreSQL, Gemini (`GEMINI_MODEL=gemini-2.5-flash`), parâmetros de janela dinâmica da ETL e políticas do MCP.
+- `ETL/config.py`: ponto único de leitura de variáveis de ambiente (`.env` na raiz com fallback para `ETL/.env` e `MCP/.env`), normalização de URL PostgreSQL para SQLAlchemy + `psycopg` v3 (`postgresql+psycopg://`) e `psycopg2`, e cálculo dinâmico de janela de datas (`resolver_janela_datas`, padrão: últimos 90 dias encerrando em `D-2` em `America/Recife`).
+- `ETL/extract.py`: classe `Extract` com `MongoClient` sob demanda (*lazy*), extração da Open-Meteo Archive com carimbo `data_extracao` (UTC ISO-8601) e leitura da carga mais recente no MongoDB (`extract_latest_from_mongo`).
+- `ETL/transform.py`: classe `Transform` — seleciona a carga mais recente, rejeita batches vazios, datas nulas e duplicatas `(data, cidade)`, preserva valores ausentes como `NULL` (nunca `fillna(0)`), normaliza `data_extracao` para `TIMESTAMPTZ` e valida volumetria Bronze vs. Prata.
+- `ETL/load.py`: classe `Load` com `MongoClient` *lazy* (não abre conexão Mongo ao gravar no NeonDB). Cria/migra defensivamente `clima_historico` com `PRIMARY KEY (data, cidade)`, `data_extracao TIMESTAMPTZ` e índice `(cidade, data)`, executa **`INSERT ... ON CONFLICT (data, cidade) DO UPDATE`** (idempotente, preservando histórico acumulado) e confirma volumetria no recorte carregado.
+- `ETL/flow_prefect.py`: orquestração com **Prefect** (`@task` com `retries=3, retry_delay_seconds=10` nas etapas de rede e `@flow` `pipeline-clima-recife`), suportando execução sob demanda (`--inicio`, `--fim`, `--cidade`) e agendamento contínuo via `--serve` com cron diário `"0 6 * * *"` (`America/Recife`).
+- `ETL/run_etl.py`: executor direto da pipeline via CLI com suporte aos mesmos argumentos de janela dinâmica e cidade.
+- `MCP/`: servidor **FastMCP** somente leitura (`servidor.py`, `banco.py`, `assistente.py`, `cliente_teste.py`) conectado ao NeonDB e ao **Gemini (`gemini-2.5-flash`)**:
+  - **Allowlist estrita:** somente `clima_historico` e `vw_denuncias_clima` podem ser listadas, descritas, contadas ou consultadas via SQL (bloqueando `User`, `Denuncia`, `Notificacao` e catálogos internos).
+  - **Eficiência SSL:** `esquema_completo()`, `descrever_tabela()` e `contar_linhas()` executam em **1 única conexão SSL**.
+  - **Proteção contra truncamento silencioso:** `BancoComLimite` usa `fetchmany(limite + 1)` e devolve `{linhas, total_retornado, limite, truncado, aviso}` ao cliente e ao Gemini.
+- `dashboard/app.py`: aplicação **Streamlit** conectada ao NeonDB via `ETL/config.py`, com filtro por **cidade**, período, condição de chuva, faixa de temperatura, indicadores (`st.metric`), séries temporais e tabela completa.
+- `ETL/spark_example/`: exemplo isolado da transformação Bronze → Prata em **PySpark** (`transform_spark.py`, `Dockerfile` baseado em `apache/spark` com Java 17 + Python 3, `sample_open_meteo.json` e `README.md`).
 
-### Melhorias Aplicadas (Boas Práticas da Aula / Exemplo PNADC)
+### Decisão Arquitetural: Pandas na Pipeline Principal vs. PySpark Isolado em Docker
 
-1. **Centralização do `.env` (`ETL/config.py`)**:
-   - A leitura de variáveis de ambiente (`load_dotenv` e `os.getenv`) ocorre exclusivamente em `ETL/config.py`. Os módulos `extract.py`, `load.py`, `run_etl.py`, `flow_prefect.py` e `dashboard/app.py` importam `config` diretamente.
-2. **Controle de Carga por `data_extracao` sem Apagar Histórico**:
-   - Cada extração bruta recebe o carimbo `data_extracao` em formato UTC ISO-8601 antes de ser inserida no MongoDB Atlas.
-   - As cargas anteriores **não são apagadas** da coleção `OpenMeteo.ClimaBrasil` no MongoDB Atlas.
-   - Na etapa de releitura e transformação (`extract_latest_from_mongo` e `selecionar_carga_mais_recente`), apenas o documento com maior `data_extracao` é processado.
-3. **Integridade e Volumetria (Camada Bronze vs. Tabela Final)**:
-   - O `Transform` converte integralmente os arrays diários retornados em `daily` (`time`, `temperature_2m_max`, `temperature_2m_min`, `temperature_2m_mean`, `precipitation_sum`, `wind_speed_10m_max`), sem índices fixos como `[0]` que descartem itens.
-   - A quantidade de dias presentes no documento bruto do MongoDB (`len(daily["time"])`) é comparada automaticamente com `len(df)` na transformação e com `SELECT COUNT(*) FROM clima_historico` após a gravação no NeonDB. Para o período padrão (`2024-01-01` a `2024-01-31`), os **31 registros** da camada Bronze chegam integralmente aos **31 registros** da tabela final no NeonDB.
-4. **Representação e Tratamento de Dados Ausentes (Nulo vs. Zero)**:
-   - **Como a fonte Open-Meteo representa dado ausente**: Na API Open-Meteo Archive, quando uma observação diária ainda não foi consolidada ou está indisponível para uma data, o array correspondente dentro de `daily` traz o literal JSON `null` (`None` em Python). Em séries históricas já consolidadas (como janeiro de 2024 em Recife), a API entrega a série completa sem lacunas.
-   - **Como o pipeline trata**: O método `Transform.transform_clima` converte tanto `null`/`None` nativos do JSON quanto eventuais marcadores textuais (`""`, `"-"`, `"N/A"`, `"..."`, `"null"`) para `NaN`/`None` via `pd.to_numeric(..., errors="coerce")`, **sem usar `fillna(0)`**. Assim, qualquer valor ausente é gravado como `NULL` no PostgreSQL (NeonDB), evitando distorcer métricas físicas (já que `0 °C` ou `0 mm` de chuva representam medições reais e não ausência de dado).
+- A pipeline principal mantém **Pandas** porque o ambiente local Windows utiliza **Python 3.14 + OpenJDK 25** (sem `HADOOP_HOME`/`winutils.exe`), combinação na qual PySpark 3.5/4.x apresenta incompatibilidades de runtime, além de o volume diário da Open-Meteo (dezenas a centenas de linhas por carga) não justificar o overhead de subir JVM/Spark.
+- O processamento distribuído com **PySpark DataFrame API** foi isolado em `ETL/spark_example/` com `Dockerfile` reproduzível (`Java 17 + Python 3`), atendendo ao diferencial técnico sem fragilizar a execução local ou o CI.
 
-### Como Executar a Pipeline e o Dashboard
+### Como Executar a Pipeline, o MCP, o Dashboard e o Exemplo PySpark
 
-1. Configure o arquivo `.env` na raiz do projeto (ou em `ETL/.env`) com base em `ETL/.env.example`:
-   ```env
-   MONGODB_URI=mongodb+srv://<usuario>:<senha>@<cluster>.mongodb.net/?retryWrites=true&w=majority
-   NEON_DATABASE_URL=postgresql://<usuario>:<senha>@<host>.neon.tech/<banco>?sslmode=require
+1. Copie `.env.example` para `.env` na raiz do repositório e preencha `MONGODB_URI`, `NEON_DATABASE_URL` e `GEMINI_API_KEY`:
+   ```powershell
+   Copy-Item .env.example .env
    ```
-2. Instale as dependências:
-   ```bash
+2. Instale as dependências da pipeline e do dashboard:
+   ```powershell
    pip install -r ETL/requirements.txt
    ```
-3. Execute a pipeline orquestrada com **Prefect**:
-   ```bash
+3. Execute a pipeline ETL sob demanda (janela dinâmica de 90 dias alinhada a 2026+) ou com datas explícitas:
+   ```powershell
    python ETL/flow_prefect.py
+   python ETL/flow_prefect.py --inicio 2026-01-01 --fim 2026-12-02 --cidade recife
    ```
-   *(Opcional: para acompanhar no painel visual do Prefect, execute `prefect server start` em outro terminal).*
-4. Inicie o **Dashboard Streamlit** a partir da raiz do projeto:
-   ```bash
+4. Para manter o agendamento diário no **Prefect** (`06:00 America/Recife`):
+   ```powershell
+   python ETL/flow_prefect.py --serve
+   ```
+5. Inicie o **Dashboard Streamlit** a partir da raiz do projeto:
+   ```powershell
    python -m streamlit run dashboard/app.py
+   ```
+6. Teste o **Servidor MCP** (consultas analíticas somente leitura + Gemini):
+   ```powershell
+   pip install -r MCP/requirements.txt
+   python MCP/cliente_teste.py
+   ```
+7. Execute o exemplo isolado em **PySpark** via Docker:
+   ```powershell
+   docker build -t sos-cidade-spark ETL/spark_example
+   docker run --rm sos-cidade-spark
+   ```
+8. Execute os testes unitários da stack de dados (`ETL/` + `MCP/`):
+   ```powershell
+   python -m unittest discover -s ETL/tests -v
    ```
