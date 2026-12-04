@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -12,6 +12,15 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useDenunciasStore } from '@/store/useDenunciasStore';
+import {
+  CIDADE_PADRAO,
+  climaAPI,
+  ClimaResumoResponse,
+  formatarCidade,
+  formatarDataBr,
+  formatarNumero,
+  LIMIAR_ALERTA_PADRAO_MM,
+} from '@/lib/clima';
 
 const SITUACAO_COLORS: Record<string, { bg: string; text: string; label: string }> = {
   PENDENTE: { bg: '#FEF3C7', text: '#92400E', label: 'Pendente' },
@@ -24,10 +33,34 @@ export default function HomeDenuncianteScreen() {
   const router = useRouter();
   const { user, logout } = useAuthStore();
   const { denuncias, loading, fetchDenuncias } = useDenunciasStore();
+  const [climaResumo, setClimaResumo] = useState<ClimaResumoResponse | null>(null);
+
+  const fetchClimaResumo = useCallback(async () => {
+    try {
+      const res = await climaAPI.getResumo({
+        cidade: CIDADE_PADRAO,
+        limiarAlertaMm: LIMIAR_ALERTA_PADRAO_MM,
+      });
+      if (res.success && res.data && !res.data.empty) {
+        setClimaResumo(res.data);
+      } else {
+        setClimaResumo(null);
+      }
+    } catch {
+      // Degradação graciosa: nunca travar a tela principal do denunciante
+      setClimaResumo(null);
+    }
+  }, []);
 
   useEffect(() => {
     fetchDenuncias();
-  }, []);
+    fetchClimaResumo();
+  }, [fetchClimaResumo]);
+
+  const handleRefresh = useCallback(() => {
+    fetchDenuncias();
+    fetchClimaResumo();
+  }, [fetchDenuncias, fetchClimaResumo]);
 
 
   const minhasDenuncias = denuncias
@@ -42,10 +75,17 @@ export default function HomeDenuncianteScreen() {
   const getSituacao = (situacao: string) =>
     SITUACAO_COLORS[situacao] || { bg: '#F3F4F6', text: '#374151', label: situacao };
 
+  const ultimoClima = climaResumo?.kpis?.ultimoRegistro ?? null;
+  const ultimaChuvaMm = ultimoClima?.precipitacaoMm ?? null;
+  const alertaChuvaRecente =
+    ultimaChuvaMm !== null && ultimaChuvaMm >= LIMIAR_ALERTA_PADRAO_MM;
+  const diasAlertaPeriodo = climaResumo?.kpis?.diasAlertaChuva ?? 0;
+  const temAlertaClima = alertaChuvaRecente || diasAlertaPeriodo > 0;
+
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={fetchDenuncias} />}
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={handleRefresh} />}
         showsVerticalScrollIndicator={false}
       >
 
@@ -75,6 +115,102 @@ export default function HomeDenuncianteScreen() {
           </View>
           <Ionicons name="chevron-forward" size={22} color="#fff" />
         </TouchableOpacity>
+
+        {climaResumo && !climaResumo.empty && (
+          <View style={[styles.climaBanner, alertaChuvaRecente && styles.climaBannerAlert]}>
+            <View style={styles.climaBannerTop}>
+              <View
+                style={[
+                  styles.climaIconBox,
+                  alertaChuvaRecente && styles.climaIconBoxAlert,
+                ]}
+              >
+                <Ionicons
+                  name={
+                    alertaChuvaRecente
+                      ? 'thunderstorm-outline'
+                      : ultimaChuvaMm && ultimaChuvaMm > 0
+                        ? 'rainy-outline'
+                        : 'partly-sunny-outline'
+                  }
+                  size={20}
+                  color={alertaChuvaRecente ? '#DC2626' : '#3B82F6'}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.climaBannerTitle}>
+                  Clima em {formatarCidade(climaResumo.meta.cidade)}
+                </Text>
+                <Text style={styles.climaBannerSub}>
+                  {ultimoClima?.data
+                    ? `Último registro em ${formatarDataBr(ultimoClima.data, false)}`
+                    : 'Resumo meteorológico recente'}
+                </Text>
+              </View>
+              {temAlertaClima && (
+                <View
+                  style={[
+                    styles.climaAlertPill,
+                    alertaChuvaRecente ? styles.climaAlertPillDanger : styles.climaAlertPillWarn,
+                  ]}
+                >
+                  <Ionicons
+                    name="warning-outline"
+                    size={12}
+                    color={alertaChuvaRecente ? '#991B1B' : '#92400E'}
+                  />
+                  <Text
+                    style={[
+                      styles.climaAlertPillText,
+                      { color: alertaChuvaRecente ? '#991B1B' : '#92400E' },
+                    ]}
+                  >
+                    {alertaChuvaRecente
+                      ? 'Alerta de chuva'
+                      : `${diasAlertaPeriodo} alerta${diasAlertaPeriodo > 1 ? 's' : ''}`}
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            <View style={styles.climaMetricsRow}>
+              <View style={styles.climaMetric}>
+                <Text style={styles.climaMetricLabel}>Temp. média</Text>
+                <Text style={styles.climaMetricValue}>
+                  {formatarNumero(
+                    climaResumo.kpis.tempMediaC ?? ultimoClima?.tempMediaC,
+                    1,
+                    ' °C'
+                  )}
+                </Text>
+              </View>
+              <View style={styles.climaMetricDivider} />
+              <View style={styles.climaMetric}>
+                <Text style={styles.climaMetricLabel}>Última chuva</Text>
+                <Text style={styles.climaMetricValue}>
+                  {formatarNumero(ultimaChuvaMm, 1, ' mm')}
+                </Text>
+              </View>
+              <View style={styles.climaMetricDivider} />
+              <View style={styles.climaMetric}>
+                <Text style={styles.climaMetricLabel}>Vento máx.</Text>
+                <Text style={styles.climaMetricValue}>
+                  {formatarNumero(
+                    ultimoClima?.ventoMaxKmh ?? climaResumo.kpis.ventoMaxKmh,
+                    0,
+                    ' km/h'
+                  )}
+                </Text>
+              </View>
+            </View>
+
+            {alertaChuvaRecente && (
+              <Text style={styles.climaAlertHint}>
+                Chuva intensa recente (≥{LIMIAR_ALERTA_PADRAO_MM}mm). Redobre a atenção a pontos de alagamento.
+              </Text>
+            )}
+          </View>
+        )}
 
 
         <View style={styles.section}>
@@ -179,6 +315,39 @@ const styles = StyleSheet.create({
   },
   ctaTitle: { color: '#fff', fontSize: 17, fontWeight: '800', marginBottom: 3 },
   ctaDesc: { color: '#dbeafe', fontSize: 13 },
+
+  climaBanner: {
+    marginHorizontal: 20, marginBottom: 18, backgroundColor: '#fff', borderRadius: 18, padding: 14,
+    borderWidth: 1, borderColor: '#dbeafe',
+    shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 8, elevation: 2,
+  },
+  climaBannerAlert: { backgroundColor: '#FEF2F2', borderColor: '#FECACA' },
+  climaBannerTop: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 },
+  climaIconBox: {
+    width: 38, height: 38, borderRadius: 19, backgroundColor: '#EFF6FF',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  climaIconBoxAlert: { backgroundColor: '#FEE2E2' },
+  climaBannerTitle: { fontSize: 14, fontWeight: '800', color: '#1e3a5f' },
+  climaBannerSub: { fontSize: 11, color: '#6b7280', marginTop: 1 },
+  climaAlertPill: {
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4,
+  },
+  climaAlertPillDanger: { backgroundColor: '#FEE2E2' },
+  climaAlertPillWarn: { backgroundColor: '#FEF3C7' },
+  climaAlertPillText: { fontSize: 10, fontWeight: '800' },
+  climaMetricsRow: {
+    flexDirection: 'row', alignItems: 'center',
+    backgroundColor: '#f8fafc', borderRadius: 12, paddingVertical: 9, paddingHorizontal: 8,
+  },
+  climaMetric: { flex: 1, alignItems: 'center' },
+  climaMetricDivider: { width: 1, height: 22, backgroundColor: '#e5e7eb' },
+  climaMetricLabel: { fontSize: 10, fontWeight: '600', color: '#6b7280' },
+  climaMetricValue: { fontSize: 13, fontWeight: '800', color: '#1e3a5f', marginTop: 2 },
+  climaAlertHint: {
+    fontSize: 11, color: '#991B1B', fontWeight: '600', marginTop: 10, lineHeight: 16,
+  },
 
   section: { paddingHorizontal: 20, paddingBottom: 16 },
   sectionRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },

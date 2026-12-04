@@ -54,6 +54,12 @@ export default function GestorLayout() {
           tabBarIcon: ({ color, size }) => <Ionicons name="people-outline" size={size} color={color} />,
         }}
       />
+      <Tabs.Screen
+        name="clima"
+        options={{
+          href: null,
+        }}
+      />
     </Tabs>
   );
 }

@@ -2,16 +2,20 @@
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
     "strict": true,
-    "baseUrl": ".",
     "paths": {
       "@/*": [
-        "src/*"
+        "./src/*"
       ],
       "~/*": [
         "./*"
       ]
     }
   },
+  "exclude": [
+    "node_modules",
+    "mobile",
+    "src/navigation/AppNavigator.tsx"
+  ],
   "include": [
     "**/*.ts",
     "**/*.tsx",

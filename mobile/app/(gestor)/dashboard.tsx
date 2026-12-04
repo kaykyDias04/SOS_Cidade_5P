@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -6,10 +6,24 @@ import {
   StyleSheet,
   RefreshControl,
   Dimensions,
+  TouchableOpacity,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import { useDenunciasStore } from '@/store/useDenunciasStore';
+import {
+  CIDADE_PADRAO,
+  climaAPI,
+  ClimaCorrelacaoResponse,
+  FONTE_PIPELINE_BADGE,
+  formatarCidade,
+  formatarNumero,
+  formatarUltimaCarga,
+  formatarVariacaoPercentual,
+  LIMIAR_ALERTA_PADRAO_MM,
+} from '@/lib/clima';
 
 const { width } = Dimensions.get('window');
 
@@ -81,10 +95,42 @@ function DonutChart({ data }: { data: { label: string; value: number; color: str
 }
 
 export default function DashboardScreen() {
+  const router = useRouter();
   const { denuncias, loading, fetchDenuncias, limparFiltros } = useDenunciasStore();
+  const [clima, setClima] = useState<ClimaCorrelacaoResponse | null>(null);
+  const [climaLoading, setClimaLoading] = useState(true);
+  const [climaError, setClimaError] = useState<string | null>(null);
+
+  const fetchClima = useCallback(async () => {
+    setClimaLoading(true);
+    setClimaError(null);
+    try {
+      const res = await climaAPI.getCorrelacao({
+        cidade: CIDADE_PADRAO,
+        limiarAlertaMm: LIMIAR_ALERTA_PADRAO_MM,
+      });
+      if (res.success && res.data) {
+        setClima(res.data);
+      } else {
+        setClimaError(res.error || 'Não foi possível carregar os dados climáticos.');
+      }
+    } catch {
+      setClimaError('Não foi possível carregar os dados climáticos.');
+    } finally {
+      setClimaLoading(false);
+    }
+  }, []);
 
   // o painel sempre mostra o total, sem filtros da tela de denúncias
-  useEffect(() => { limparFiltros(); }, []);
+  useEffect(() => {
+    limparFiltros();
+    fetchClima();
+  }, [fetchClima]);
+
+  const handleRefresh = useCallback(() => {
+    fetchDenuncias();
+    fetchClima();
+  }, [fetchDenuncias, fetchClima]);
 
   const stats = useMemo(() => {
     const total = denuncias.length;
@@ -132,7 +178,7 @@ export default function DashboardScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={fetchDenuncias} />}
+        refreshControl={<RefreshControl refreshing={loading || climaLoading} onRefresh={handleRefresh} />}
         showsVerticalScrollIndicator={false}
       >
 
@@ -166,6 +212,129 @@ export default function DashboardScreen() {
             </Text>
           </View>
         )}
+
+        <View style={styles.card}>
+          <View style={styles.climaHeader}>
+            <View style={styles.climaTitleRow}>
+              <View style={styles.climaIconCircle}>
+                <Ionicons name="rainy-outline" size={20} color="#3B82F6" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.climaTitle}>Inteligência Climática (NeonDB)</Text>
+                <Text style={styles.climaSub}>
+                  {formatarCidade(clima?.meta?.cidade)} • Última carga: {formatarUltimaCarga(clima?.meta?.ultimaCarga)}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.pipelineBadge}>
+              <Ionicons name="layers-outline" size={12} color="#1E40AF" />
+              <Text style={styles.pipelineBadgeText}>{FONTE_PIPELINE_BADGE}</Text>
+            </View>
+          </View>
+
+          {climaLoading && !clima ? (
+            <View style={styles.climaFeedback}>
+              <ActivityIndicator size="small" color="#6498c9" />
+              <Text style={styles.climaFeedbackText}>Carregando indicadores climáticos...</Text>
+            </View>
+          ) : climaError && !clima ? (
+            <View style={styles.climaFeedback}>
+              <Ionicons name="cloud-offline-outline" size={26} color="#9ca3af" />
+              <Text style={styles.climaFeedbackText}>{climaError}</Text>
+              <TouchableOpacity style={styles.retryBtn} onPress={fetchClima}>
+                <Text style={styles.retryBtnText}>Tentar novamente</Text>
+              </TouchableOpacity>
+            </View>
+          ) : !clima || clima.empty ? (
+            <View style={styles.climaFeedback}>
+              <Ionicons name="partly-sunny-outline" size={26} color="#9ca3af" />
+              <Text style={styles.climaFeedbackText}>
+                Sem dados climáticos carregados no NeonDB para o período.
+              </Text>
+            </View>
+          ) : (
+            <>
+              <View style={styles.climaKpiGrid}>
+                <View style={styles.climaKpiItem}>
+                  <Text style={styles.climaKpiLabel}>Chuva acumulada</Text>
+                  <Text style={styles.climaKpiValue}>
+                    {formatarNumero(clima.resumo.precipitacaoTotalMm, 1, ' mm')}
+                  </Text>
+                </View>
+
+                <View style={styles.climaKpiItem}>
+                  <Text style={styles.climaKpiLabel}>
+                    Dias alerta (≥{clima.meta.limiarAlertaMm || LIMIAR_ALERTA_PADRAO_MM}mm)
+                  </Text>
+                  <Text
+                    style={[
+                      styles.climaKpiValue,
+                      clima.resumo.diasAlertaChuva > 0 && { color: '#D97706' },
+                    ]}
+                  >
+                    {clima.resumo.diasAlertaChuva}
+                  </Text>
+                </View>
+
+                <View style={styles.climaKpiItem}>
+                  <Text style={styles.climaKpiLabel}>Temp. média</Text>
+                  <Text style={styles.climaKpiValue}>
+                    {formatarNumero(clima.resumo.tempMediaC, 1, ' °C')}
+                  </Text>
+                </View>
+
+                <View style={styles.climaKpiItem}>
+                  <Text style={styles.climaKpiLabel}>Impacto na chuva</Text>
+                  <Text
+                    style={[
+                      styles.climaKpiValue,
+                      clima.resumo.variacaoPercentualChuva !== null &&
+                        clima.resumo.variacaoPercentualChuva > 0 && { color: '#EF4444' },
+                    ]}
+                  >
+                    {formatarVariacaoPercentual(clima.resumo.variacaoPercentualChuva)}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.impactBox}>
+                <View style={styles.impactRow}>
+                  <View style={styles.impactCol}>
+                    <Text style={styles.impactLabel}>Média dia chuvoso</Text>
+                    <Text style={styles.impactValue}>
+                      {formatarNumero(clima.resumo.mediaDenunciasDiaChuvoso, 1, ' /dia')}
+                    </Text>
+                  </View>
+                  <View style={styles.impactDivider} />
+                  <View style={styles.impactCol}>
+                    <Text style={styles.impactLabel}>Média dia seco</Text>
+                    <Text style={styles.impactValue}>
+                      {formatarNumero(clima.resumo.mediaDenunciasDiaSeco, 1, ' /dia')}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={styles.impactFoot}>
+                  Sensíveis ao clima: {clima.resumo.denunciasSensiveisClima} (
+                  {formatarNumero(clima.resumo.percentualSensiveisClima, 0, '%')})
+                  {clima.resumo.correlacaoPearsonChuvaDenuncias !== null
+                    ? ` • Correlação r = ${formatarNumero(clima.resumo.correlacaoPearsonChuvaDenuncias, 2)}`
+                    : ''}
+                </Text>
+              </View>
+            </>
+          )}
+
+          <TouchableOpacity
+            style={styles.climaActionBtn}
+            onPress={() => router.push('/clima')}
+            accessibilityLabel="Abrir histórico e detalhes climáticos"
+            activeOpacity={0.8}
+          >
+            <Ionicons name="analytics-outline" size={18} color="#fff" />
+            <Text style={styles.climaActionText}>Ver histórico e detalhes climáticos</Text>
+            <Ionicons name="chevron-forward" size={18} color="#fff" />
+          </TouchableOpacity>
+        </View>
 
 
         <View style={styles.card}>
@@ -238,4 +407,51 @@ const styles = StyleSheet.create({
   barTrack: { flex: 1, height: 10, backgroundColor: '#f3f4f6', borderRadius: 5, overflow: 'hidden' },
   barFill: { height: '100%', borderRadius: 5 },
   barValue: { width: 28, fontSize: 12, fontWeight: '700', color: '#1e3a5f', textAlign: 'right' },
+
+  climaHeader: { gap: 10, marginBottom: 14 },
+  climaTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  climaIconCircle: {
+    width: 40, height: 40, borderRadius: 20, backgroundColor: '#EFF6FF',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  climaTitle: { fontSize: 16, fontWeight: '800', color: '#1e3a5f' },
+  climaSub: { fontSize: 12, color: '#6b7280', marginTop: 2 },
+  pipelineBadge: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start',
+    backgroundColor: '#DBEAFE', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4,
+  },
+  pipelineBadgeText: { fontSize: 11, fontWeight: '700', color: '#1E40AF' },
+
+  climaFeedback: { alignItems: 'center', paddingVertical: 16, gap: 8 },
+  climaFeedbackText: { fontSize: 13, color: '#6b7280', textAlign: 'center' },
+  retryBtn: {
+    marginTop: 4, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 10,
+    backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#bfdbfe',
+  },
+  retryBtnText: { fontSize: 12, fontWeight: '700', color: '#1e3a5f' },
+
+  climaKpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 12 },
+  climaKpiItem: {
+    width: '48%', backgroundColor: '#f8fafc', borderRadius: 14, padding: 12,
+    borderWidth: 1, borderColor: '#e5e7eb',
+  },
+  climaKpiLabel: { fontSize: 11, fontWeight: '600', color: '#6b7280', marginBottom: 4 },
+  climaKpiValue: { fontSize: 18, fontWeight: '800', color: '#1e3a5f' },
+
+  impactBox: {
+    backgroundColor: '#EFF6FF', borderRadius: 14, padding: 12, marginBottom: 14,
+    borderWidth: 1, borderColor: '#bfdbfe',
+  },
+  impactRow: { flexDirection: 'row', alignItems: 'center' },
+  impactCol: { flex: 1, alignItems: 'center' },
+  impactDivider: { width: 1, height: 28, backgroundColor: '#bfdbfe' },
+  impactLabel: { fontSize: 11, color: '#4b5563', fontWeight: '600' },
+  impactValue: { fontSize: 15, fontWeight: '800', color: '#1e3a5f', marginTop: 2 },
+  impactFoot: { fontSize: 11, color: '#1E40AF', textAlign: 'center', marginTop: 8, fontWeight: '600' },
+
+  climaActionBtn: {
+    backgroundColor: '#6498c9', borderRadius: 14, paddingVertical: 12, paddingHorizontal: 14,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+  },
+  climaActionText: { flex: 1, color: '#fff', fontSize: 13, fontWeight: '700', textAlign: 'center' },
 });
