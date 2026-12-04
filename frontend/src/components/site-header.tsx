@@ -41,6 +41,7 @@ export function SiteHeader() {
     "mapa-ocorrencias": "Mapa de Ocorrências",
     "minhas-denuncias": "Minhas Denúncias",
     "nova-denuncia": "Nova Denúncia",
+    "inteligencia-climatica": "Inteligência Climática",
   };
 
   const lastPath = pathnames[pathnames.length - 1];

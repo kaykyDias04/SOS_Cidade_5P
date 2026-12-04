@@ -19,7 +19,7 @@ export function middleware(request: NextRequest) {
   }
 
   const denuncianteRoutes = ['/homepage-denunciante', '/minhas-denuncias', '/nova-denuncia'];
-  const gestorRoutes = ['/denuncias-recentes', '/mapa-ocorrencias', '/dashboard'];
+  const gestorRoutes = ['/denuncias-recentes', '/mapa-ocorrencias', '/dashboard', '/inteligencia-climatica'];
 
   if (token && !isPublicPath) {
     if (role === 'GESTOR' && denuncianteRoutes.some(r => path.startsWith(r))) {

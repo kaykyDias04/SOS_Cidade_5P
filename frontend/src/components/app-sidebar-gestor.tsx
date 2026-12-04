@@ -13,12 +13,14 @@ import { usePathname } from "next/navigation";
 import { useMemo } from "react";
 import { useDenuncias } from "@/src/hooks/useDenuncias";
 import { useAuthStore } from "@/src/store/useAuthStore";
+import { CloudRain, FileText, LayoutDashboard, MapPin, Users } from "lucide-react";
 
 const items = [
-  { title: "Dashboard", url: "/dashboard" },
-  { title: "Denúncias Recentes", url: "/denuncias-recentes" },
-  { title: "Mapa de Ocorrências", url: "/mapa-ocorrencias" },
-  { title: "Gestores", url: "/gestores" },
+  { title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
+  { title: "Inteligência Climática", url: "/inteligencia-climatica", icon: CloudRain },
+  { title: "Denúncias Recentes", url: "/denuncias-recentes", icon: FileText },
+  { title: "Mapa de Ocorrências", url: "/mapa-ocorrencias", icon: MapPin },
+  { title: "Gestores", url: "/gestores", icon: Users },
 ];
 
 const parseDate = (dateString: string) => {
@@ -57,16 +59,18 @@ export function AppSidebarGestor() {
         <SidebarMenu>
           {items.map((item) => {
             const isActive = pathname === item.url;
+            const Icon = item.icon;
             return (
               <SidebarMenuItem key={item.title} className="mb-2">
                 <Link
                   href={item.url}
                   className={`
-                    flex items-center w-full p-2 rounded-lg text-sm font-semibold
+                    flex items-center gap-2.5 w-full p-2 rounded-lg text-sm font-semibold
                     transition-colors duration-200
                     ${isActive ? "bg-sky-700 text-white" : "text-stone-700 hover:bg-stone-200"}
                   `}
                 >
+                  <Icon className="w-4 h-4 shrink-0" />
                   <span>{item.title}</span>
                 </Link>
               </SidebarMenuItem>

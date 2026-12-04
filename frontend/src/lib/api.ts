@@ -4,6 +4,7 @@ export interface ApiResponse<T> {
   success: boolean;
   data?: T;
   error?: string;
+  status?: number;
 }
 
 export interface PaginatedResponse<T> {
@@ -43,15 +44,20 @@ export async function apiCall<T>(
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.error || errorData.message || `API Error: ${response.status} ${response.statusText}`
-      );
+      const message =
+        errorData.error || errorData.message || `API Error: ${response.status} ${response.statusText}`;
+      return {
+        success: false,
+        error: message,
+        status: response.status,
+      };
     }
 
     const data = await response.json();
     return {
       success: true,
       data,
+      status: response.status,
     };
   } catch (error) {
     console.error('API Error:', error);
