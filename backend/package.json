@@ -9,7 +9,8 @@
     "start": "npx prisma migrate deploy && node dist/server.js",
     "dev": "prisma generate && nodemon src/server.ts",
     "test:unit": "jest --config jest.config.js",
-    "test:coverage": "jest --config jest.config.js --coverage"
+    "test:coverage": "jest --config jest.config.js --coverage",
+    "seed:demo": "ts-node prisma/seed-demo.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

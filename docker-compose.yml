@@ -29,8 +29,12 @@ services:
       - "8000:8000"
     environment:
       - DATABASE_URL=postgresql://postgres:password@db:5432/soscidade?schema=public
+      - DIRECT_URL=postgresql://postgres:password@db:5432/soscidade?schema=public
       - REDIS_URL=redis://redis:6379
       - JWT_SECRET=supersecret123
+      - DATA_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
       - PORT=8000
       - WATCHPACK_POLLING=true
       - CHOKIDAR_USEPOLLING=true

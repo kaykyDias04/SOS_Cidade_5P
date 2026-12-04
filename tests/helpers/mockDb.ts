@@ -37,12 +37,27 @@ export interface MockNotificacao {
   createdAt: Date;
 }
 
+export interface MockClimaHistorico {
+  data: Date;
+  cidade: string;
+  tempMaxC: number | null;
+  tempMinC: number | null;
+  tempMediaC: number | null;
+  precipitacaoMm: number | null;
+  ventoMaxKmh: number | null;
+  dataExtracao: Date | null;
+}
+
 let initialUsers: MockUser[] = [];
 let initialDenuncias: MockDenuncia[] = [];
+let initialClima: MockClimaHistorico[] = [];
 
 let users: MockUser[] = [];
 let denuncias: MockDenuncia[] = [];
 let notificacoes: MockNotificacao[] = [];
+let climaHistorico: MockClimaHistorico[] = [];
+let mockSqlRows: Record<string, unknown>[] = [];
+let mockSqlExecuted: string[] = [];
 let redisStore = new Map<string, string>();
 
 let nextUserId = 10;
@@ -120,6 +135,59 @@ export function initFixtures() {
       updatedAt: new Date('2026-09-03T11:00:00Z'),
     },
   ];
+
+  initialClima = [
+    {
+      data: new Date('2026-09-01T00:00:00.000Z'),
+      cidade: 'recife',
+      tempMaxC: 29.5,
+      tempMinC: 23.1,
+      tempMediaC: 26.2,
+      precipitacaoMm: 32.4,
+      ventoMaxKmh: 28.5,
+      dataExtracao: new Date('2026-09-04T06:00:00.000Z'),
+    },
+    {
+      data: new Date('2026-09-02T00:00:00.000Z'),
+      cidade: 'recife',
+      tempMaxC: 30.8,
+      tempMinC: 24.0,
+      tempMediaC: 27.4,
+      precipitacaoMm: 0,
+      ventoMaxKmh: 16.2,
+      dataExtracao: new Date('2026-09-04T06:00:00.000Z'),
+    },
+    {
+      data: new Date('2026-09-03T00:00:00.000Z'),
+      cidade: 'recife',
+      tempMaxC: 28.9,
+      tempMinC: 22.8,
+      tempMediaC: 25.8,
+      precipitacaoMm: 8.6,
+      ventoMaxKmh: 21.0,
+      dataExtracao: new Date('2026-09-04T06:00:00.000Z'),
+    },
+  ];
+}
+
+export function setMockClima(rows: MockClimaHistorico[]) {
+  climaHistorico = rows.map((r) => ({
+    ...r,
+    data: new Date(r.data),
+    dataExtracao: r.dataExtracao ? new Date(r.dataExtracao) : null,
+  }));
+}
+
+export function clearMockClima() {
+  climaHistorico = [];
+}
+
+export function setMockSqlRows(rows: Record<string, unknown>[]) {
+  mockSqlRows = rows;
+}
+
+export function getMockSqlExecuted() {
+  return [...mockSqlExecuted];
 }
 
 export function resetMockDb() {
@@ -137,6 +205,13 @@ export function resetMockDb() {
     updatedAt: new Date(d.updatedAt),
   }));
   notificacoes = [];
+  climaHistorico = initialClima.map((c) => ({
+    ...c,
+    data: new Date(c.data),
+    dataExtracao: c.dataExtracao ? new Date(c.dataExtracao) : null,
+  }));
+  mockSqlRows = [];
+  mockSqlExecuted = [];
   redisStore.clear();
   nextUserId = 20;
   nextDenunciaId = 20;
@@ -328,6 +403,59 @@ export const mockPrisma = {
       return { count };
     }),
   },
+
+  climaHistorico: {
+    findMany: jest.fn(
+      async ({
+        where,
+        orderBy,
+      }: {
+        where?: {
+          cidade?: string | { equals?: string; mode?: string };
+          data?: { gte?: Date; lte?: Date };
+        };
+        orderBy?: { data?: 'asc' | 'desc' };
+      } = {}) => {
+        let result = [...climaHistorico];
+
+        if (where?.cidade) {
+          const alvo =
+            typeof where.cidade === 'string'
+              ? where.cidade.toLowerCase()
+              : (where.cidade.equals || '').toLowerCase();
+          result = result.filter((c) => c.cidade.toLowerCase() === alvo);
+        }
+
+        if (where?.data?.gte) {
+          const gteMs = new Date(where.data.gte).getTime();
+          result = result.filter((c) => c.data.getTime() >= gteMs);
+        }
+
+        if (where?.data?.lte) {
+          const lteMs = new Date(where.data.lte).getTime();
+          result = result.filter((c) => c.data.getTime() <= lteMs);
+        }
+
+        const dir = orderBy?.data === 'desc' ? -1 : 1;
+        result.sort((a, b) => (a.data.getTime() - b.data.getTime()) * dir);
+        return result;
+      }
+    ),
+  },
+
+  $transaction: jest.fn(async (fn: (tx: any) => Promise<any>) => {
+    const tx = {
+      $executeRawUnsafe: jest.fn(async (sql: string) => {
+        mockSqlExecuted.push(sql);
+        return 0;
+      }),
+      $queryRawUnsafe: jest.fn(async (sql: string) => {
+        mockSqlExecuted.push(sql);
+        return mockSqlRows;
+      }),
+    };
+    return fn(tx);
+  }),
 };
 
 export const mockRedisMethods = {

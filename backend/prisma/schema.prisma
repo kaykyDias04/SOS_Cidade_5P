@@ -53,3 +53,18 @@ model Notificacao {
 
   @@index([userId, lida])
 }
+
+model ClimaHistorico {
+  data           DateTime  @db.Date
+  cidade         String    @default("recife")
+  tempMaxC       Float?    @map("temp_max_c")
+  tempMinC       Float?    @map("temp_min_c")
+  tempMediaC     Float?    @map("temp_media_c")
+  precipitacaoMm Float?    @map("precipitacao_mm")
+  ventoMaxKmh    Float?    @map("vento_max_kmh")
+  dataExtracao   DateTime? @map("data_extracao") @db.Timestamptz(6)
+
+  @@id([data, cidade])
+  @@index([cidade, data], map: "idx_clima_historico_cidade_data")
+  @@map("clima_historico")
+}

@@ -26,11 +26,22 @@ services:
       - key: PORT
         value: 8000
       # Set these manually in the Render dashboard (sensitive values):
+      # NeonDB pooled URL (?sslmode=require&pgbouncer=true)
       - key: DATABASE_URL
         sync: false  # will prompt you to set in dashboard
+      # NeonDB direct/unpooled URL (?sslmode=require) for prisma migrate deploy
+      - key: DIRECT_URL
+        sync: false
       - key: REDIS_URL
         sync: false
       - key: JWT_SECRET
         sync: false
+      - key: DATA_ENCRYPTION_KEY
+        sync: false
       - key: FRONTEND_URL
         sync: false
+      # Optional: AI assistant over NeonDB (POST /clima/perguntar)
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash

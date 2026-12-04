@@ -58,6 +58,96 @@
           "createdAt": { "type": "string", "format": "date-time" },
           "updatedAt": { "type": "string", "format": "date-time" }
         }
+      },
+      "ClimaRegistro": {
+        "type": "object",
+        "properties": {
+          "data": { "type": "string", "format": "date", "example": "2026-04-03" },
+          "cidade": { "type": "string", "example": "recife" },
+          "tempMaxC": { "type": "number", "nullable": true },
+          "tempMinC": { "type": "number", "nullable": true },
+          "tempMediaC": { "type": "number", "nullable": true },
+          "precipitacaoMm": { "type": "number", "nullable": true },
+          "ventoMaxKmh": { "type": "number", "nullable": true },
+          "dataExtracao": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "ClimaHistoricoResponse": {
+        "type": "object",
+        "properties": {
+          "empty": { "type": "boolean" },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "cidade": { "type": "string" },
+              "totalRegistros": { "type": "integer" },
+              "dataInicio": { "type": "string", "nullable": true },
+              "dataFim": { "type": "string", "nullable": true },
+              "ultimaCarga": { "type": "string", "nullable": true },
+              "fonte": { "type": "string" }
+            }
+          },
+          "dados": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ClimaRegistro" }
+          }
+        }
+      },
+      "ClimaResumoResponse": {
+        "type": "object",
+        "properties": {
+          "empty": { "type": "boolean" },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "cidade": { "type": "string" },
+              "totalDias": { "type": "integer" },
+              "dataInicio": { "type": "string", "nullable": true },
+              "dataFim": { "type": "string", "nullable": true },
+              "ultimaCarga": { "type": "string", "nullable": true },
+              "fonte": { "type": "string" }
+            }
+          },
+          "kpis": {
+            "type": "object",
+            "properties": {
+              "precipitacaoTotalMm": { "type": "number", "nullable": true },
+              "precipitacaoMediaDiaMm": { "type": "number", "nullable": true },
+              "precipitacaoMaxDiaMm": { "type": "number", "nullable": true },
+              "diasChuvosos": { "type": "integer" },
+              "diasAlertaChuva": { "type": "integer" },
+              "tempMediaC": { "type": "number", "nullable": true },
+              "tempMaxAbsolutaC": { "type": "number", "nullable": true },
+              "tempMinAbsolutaC": { "type": "number", "nullable": true },
+              "ventoMaxKmh": { "type": "number", "nullable": true },
+              "ultimoRegistro": { "type": "object", "nullable": true }
+            }
+          }
+        }
+      },
+      "ClimaCorrelacaoResponse": {
+        "type": "object",
+        "properties": {
+          "empty": { "type": "boolean" },
+          "meta": { "type": "object" },
+          "resumo": { "type": "object" },
+          "serieDiaria": { "type": "array", "items": { "type": "object" } },
+          "topTiposEmChuva": { "type": "array", "items": { "type": "object" } },
+          "topBairrosEmChuva": { "type": "array", "items": { "type": "object" } }
+        }
+      },
+      "ClimaPerguntarResponse": {
+        "type": "object",
+        "properties": {
+          "pergunta": { "type": "string" },
+          "resposta": { "type": "string" },
+          "sql": { "type": "string" },
+          "colunas": { "type": "array", "items": { "type": "string" } },
+          "linhas": { "type": "array", "items": { "type": "object" } },
+          "totalLinhasRetornadas": { "type": "integer" },
+          "truncado": { "type": "boolean" },
+          "modelo": { "type": "string" }
+        }
       }
     }
   },
@@ -376,6 +466,117 @@
           "200": {
             "description": "Denúncia deletada"
           }
+        }
+      }
+    },
+    "/clima/historico": {
+      "get": {
+        "summary": "Listar série histórica climática de Recife (NeonDB)",
+        "tags": ["Clima"],
+        "parameters": [
+          { "name": "dataInicio", "in": "query", "schema": { "type": "string", "format": "date" } },
+          { "name": "dataFim", "in": "query", "schema": { "type": "string", "format": "date" } },
+          { "name": "cidade", "in": "query", "schema": { "type": "string", "default": "recife" } },
+          { "name": "chuva", "in": "query", "schema": { "type": "string", "enum": ["todos", "chuvosos", "secos", "alerta"] } },
+          { "name": "limiarAlertaMm", "in": "query", "schema": { "type": "number", "default": 20 } },
+          { "name": "tempMin", "in": "query", "schema": { "type": "number" } },
+          { "name": "tempMax", "in": "query", "schema": { "type": "number" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Série histórica climática (ou empty: true quando sem dados)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ClimaHistoricoResponse" }
+              }
+            }
+          },
+          "400": { "description": "Parâmetro de filtro inválido" },
+          "401": { "description": "Não autenticado" }
+        }
+      }
+    },
+    "/clima/resumo": {
+      "get": {
+        "summary": "Obter KPIs climáticos consolidados do período",
+        "tags": ["Clima"],
+        "parameters": [
+          { "name": "dataInicio", "in": "query", "schema": { "type": "string", "format": "date" } },
+          { "name": "dataFim", "in": "query", "schema": { "type": "string", "format": "date" } },
+          { "name": "cidade", "in": "query", "schema": { "type": "string", "default": "recife" } },
+          { "name": "limiarAlertaMm", "in": "query", "schema": { "type": "number", "default": 20 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resumo climático consolidado",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ClimaResumoResponse" }
+              }
+            }
+          },
+          "401": { "description": "Não autenticado" }
+        }
+      }
+    },
+    "/clima/correlacao": {
+      "get": {
+        "summary": "Correlação entre dados climáticos e volume/tipos de denúncias (GESTOR)",
+        "tags": ["Clima"],
+        "parameters": [
+          { "name": "dataInicio", "in": "query", "schema": { "type": "string", "format": "date" } },
+          { "name": "dataFim", "in": "query", "schema": { "type": "string", "format": "date" } },
+          { "name": "cidade", "in": "query", "schema": { "type": "string", "default": "recife" } },
+          { "name": "bairro", "in": "query", "schema": { "type": "string" } },
+          { "name": "tipoDenuncia", "in": "query", "schema": { "type": "string" } },
+          { "name": "limiarAlertaMm", "in": "query", "schema": { "type": "number", "default": 20 } },
+          { "name": "chuva", "in": "query", "schema": { "type": "string", "enum": ["todos", "chuvosos", "secos", "alerta"] } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Série diária correlacionada, médias, Pearson e rankings",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ClimaCorrelacaoResponse" }
+              }
+            }
+          },
+          "401": { "description": "Não autenticado" },
+          "403": { "description": "Acesso restrito ao perfil GESTOR" }
+        }
+      }
+    },
+    "/clima/perguntar": {
+      "post": {
+        "summary": "Assistente de dados climáticos em linguagem natural via Gemini + SQL read-only (GESTOR)",
+        "tags": ["Clima"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["pergunta"],
+                "properties": {
+                  "pergunta": { "type": "string", "minLength": 3, "maxLength": 500 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Resposta gerada a partir de consulta SELECT somente leitura validada",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ClimaPerguntarResponse" }
+              }
+            }
+          },
+          "400": { "description": "Pergunta inválida ou SQL bloqueado" },
+          "401": { "description": "Não autenticado" },
+          "403": { "description": "Acesso restrito ao perfil GESTOR" },
+          "503": { "description": "GEMINI_API_KEY não configurada no servidor" }
         }
       }
     }
