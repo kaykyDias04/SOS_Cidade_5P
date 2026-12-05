@@ -19,6 +19,8 @@ Decisão arquitetural baseada em análise do ambiente local e da volumetria do p
 - Conferência de volumetria Bronze vs. Prata.
 - Gravação em **Parquet** (padrão), **CSV** (`--format csv`) ou opcionalmente via **JDBC PostgreSQL** (`--jdbc-url`).
 
+O driver JDBC do PostgreSQL não vem na imagem oficial do Spark; o `Dockerfile` o baixa do Maven Central durante o build (versão no `ARG POSTGRES_JDBC_VERSION`).
+
 ## Como executar via Docker
 
 A partir da raiz do repositório:

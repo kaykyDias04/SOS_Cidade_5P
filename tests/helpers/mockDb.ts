@@ -170,6 +170,11 @@ export function initFixtures() {
   ];
 }
 
+/** Cadastra no banco simulado a conta de um token gerado pelo teste. */
+export function addMockUser(user: Pick<MockUser, 'id' | 'email' | 'name' | 'role'>) {
+  users.push({ ...user, password: '', createdAt: new Date(), updatedAt: new Date() });
+}
+
 export function setMockClima(rows: MockClimaHistorico[]) {
   climaHistorico = rows.map((r) => ({
     ...r,

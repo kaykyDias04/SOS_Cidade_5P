@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -19,30 +19,23 @@ import Toast from 'react-native-toast-message';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useDenunciasStore } from '@/store/useDenunciasStore';
 import { denunciasAPI, Denuncia } from '@/lib/api';
-import { notificarMudancaStatus } from '@/lib/notifications';
+import { configSituacao, isFinalizada, normalizarSituacao, SITUACOES } from '@/lib/status';
+import { formatarData } from '@/lib/datas';
 import { useRouter } from 'expo-router';
 
-
-const SITUACOES = ['Em Andamento', 'Resolvido'];
-
-const SITUACAO_CONFIG: Record<string, { bg: string; text: string; label: string }> = {
-  'Em Andamento': { bg: '#DBEAFE', text: '#1E40AF', label: 'Em Andamento' },
-  'Resolvido':    { bg: '#D1FAE5', text: '#065F46', label: 'Resolvido' },
-};
-
-function getSit(s: string) {
-  return SITUACAO_CONFIG[s] || { bg: '#F3F4F6', text: '#374151', label: s };
-}
-
-function parseImagens(imagens: any): string[] {
-  if (!imagens) return [];
-  if (Array.isArray(imagens)) return imagens;
-  try { return JSON.parse(imagens); } catch { return []; }
+/** Opções de filtro a partir dos dados, sem repetir valores que só diferem na caixa. */
+function opcoesUnicas(valores: string[], selecionado?: string): string[] {
+  const porChave = new Map<string, string>();
+  [selecionado ?? '', ...valores].forEach((v) => {
+    const chave = v.trim().toLowerCase();
+    if (chave && !porChave.has(chave)) porChave.set(chave, v);
+  });
+  return [...porChave.values()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 }
 
 function FiltroRow({ titulo, opcoes, valor, onChange }: {
   titulo: string;
-  opcoes: string[];
+  opcoes: readonly string[];
   valor?: string;
   onChange: (v: string | undefined) => void;
 }) {
@@ -75,51 +68,79 @@ function FiltroRow({ titulo, opcoes, valor, onChange }: {
 export default function DenunciasGestorScreen() {
   const router = useRouter();
   const { user, logout } = useAuthStore();
-  const { denuncias, loading, fetchDenuncias, updateDenunciaLocalmente, filtros, setFiltros, opcoes } = useDenunciasStore();
+  const { denuncias, filtradas, loading, filtrando, error, fetchDenuncias, atualizarSituacao, filtros, setFiltros } = useDenunciasStore();
 
   const [search, setSearch] = useState('');
   const [selectedDenuncia, setSelectedDenuncia] = useState<Denuncia | null>(null);
   const [showDetail, setShowDetail] = useState(false);
-  const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState<string | null>(null);
+  const [anexos, setAnexos] = useState<{ id: number; imagens?: string[]; erro?: string } | null>(null);
 
   useEffect(() => { fetchDenuncias(); }, []);
 
   const handleLogout = async () => { await logout(); router.replace('/'); };
 
-  const filtered = denuncias.filter((d) => {
-    const matchSearch =
-      !search ||
-      d.tipoDenuncia.toLowerCase().includes(search.toLowerCase()) ||
-      d.bairroOcorrencia.toLowerCase().includes(search.toLowerCase()) ||
-      d.protocolo.toLowerCase().includes(search.toLowerCase()) ||
-      d.nomeDenunciante.toLowerCase().includes(search.toLowerCase());
-    return matchSearch;
-  });
+  const tipos = useMemo(
+    () => opcoesUnicas(denuncias.map((d) => d.tipoDenuncia), filtros.tipoDenuncia),
+    [denuncias, filtros.tipoDenuncia]
+  );
+  const bairros = useMemo(
+    () => opcoesUnicas(denuncias.map((d) => d.bairroOcorrencia), filtros.bairroOcorrencia),
+    [denuncias, filtros.bairroOcorrencia]
+  );
+
+  // Status, tipo e região são filtrados pela API; a busca textual é local.
+  const temFiltro = Object.values(filtros).some(Boolean);
+  const base = temFiltro ? filtradas ?? [] : denuncias;
+  const termo = search.toLowerCase();
+  const filtered = base.filter((d) =>
+    !termo ||
+    [d.tipoDenuncia, d.bairroOcorrencia, d.protocolo, d.nomeDenunciante].some((v) =>
+      (v ?? '').toLowerCase().includes(termo)
+    )
+  );
+
+  // A lista vem sem imagens; elas são buscadas ao abrir o detalhe.
+  const abrirDetalhe = async (d: Denuncia) => {
+    setSelectedDenuncia(d);
+    setShowDetail(true);
+    setAnexos(null);
+    const res = await denunciasAPI.getById(d.id);
+    setSelectedDenuncia((atual) => {
+      if (atual?.id !== d.id) return atual;
+      return res.success && res.data ? res.data : atual;
+    });
+    setAnexos(
+      res.success && res.data
+        ? { id: d.id, imagens: res.data.imagens ?? [] }
+        : { id: d.id, erro: res.error }
+    );
+  };
 
   const handleUpdateStatus = async (novaSituacao: string) => {
     if (!selectedDenuncia) return;
-    setUpdatingStatus(true);
+    const { id } = selectedDenuncia;
+    setUpdatingStatus(novaSituacao);
     try {
-      const res = await denunciasAPI.update(selectedDenuncia.id, { situacao: novaSituacao });
+      const res = await atualizarSituacao(id, novaSituacao);
       if (res.success) {
-        updateDenunciaLocalmente(selectedDenuncia.protocolo, novaSituacao);
-        notificarMudancaStatus(selectedDenuncia.protocolo, selectedDenuncia.tipoDenuncia, novaSituacao);
-        setSelectedDenuncia((d) => d ? { ...d, situacao: novaSituacao } : d);
-        Toast.show({ type: 'success', text1: 'Status atualizado!', text2: `Denúncia marcada como ${SITUACAO_CONFIG[novaSituacao]?.label ?? novaSituacao}` });
+        const situacao = res.data?.situacao ?? novaSituacao;
+        setSelectedDenuncia((d) => (d?.id === id ? { ...d, situacao } : d));
+        Toast.show({ type: 'success', text1: 'Status atualizado!', text2: `Denúncia marcada como ${normalizarSituacao(situacao)}` });
       } else {
-        Toast.show({ type: 'error', text1: 'Erro', text2: 'Falha ao atualizar status' });
+        Toast.show({ type: 'error', text1: 'Falha ao atualizar status', text2: res.error });
       }
     } finally {
-      setUpdatingStatus(false);
+      setUpdatingStatus(null);
     }
   };
 
   const renderItem = ({ item }: { item: Denuncia }) => {
-    const sit = getSit(item.situacao);
+    const sit = configSituacao(item.situacao);
     return (
       <TouchableOpacity
         style={styles.card}
-        onPress={() => { setSelectedDenuncia(item); setShowDetail(true); }}
+        onPress={() => abrirDetalhe(item)}
         accessibilityLabel={`Ver denúncia ${item.tipoDenuncia}`}
       >
         <View style={styles.cardTop}>
@@ -152,6 +173,7 @@ export default function DenunciasGestorScreen() {
         <View>
           <Text style={styles.headerTitle}>Denúncias Recentes</Text>
           <Text style={styles.headerSub}>{filtered.length} de {denuncias.length} denúncias</Text>
+          {!!error && <Text style={styles.erroCarga}>{error}</Text>}
         </View>
         <TouchableOpacity onPress={handleLogout} style={styles.logoutBtn} accessibilityLabel="Sair">
           <Ionicons name="log-out-outline" size={22} color="#6498c9" />
@@ -185,13 +207,13 @@ export default function DenunciasGestorScreen() {
       />
       <FiltroRow
         titulo="Tipo"
-        opcoes={opcoes.tipos}
+        opcoes={tipos}
         valor={filtros.tipoDenuncia}
         onChange={(v) => setFiltros({ tipoDenuncia: v })}
       />
       <FiltroRow
         titulo="Região"
-        opcoes={opcoes.bairros}
+        opcoes={bairros}
         valor={filtros.bairroOcorrencia}
         onChange={(v) => setFiltros({ bairroOcorrencia: v })}
       />
@@ -202,11 +224,13 @@ export default function DenunciasGestorScreen() {
         keyExtractor={(item) => String(item.id)}
         renderItem={renderItem}
         contentContainerStyle={{ padding: 16, gap: 12 }}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={fetchDenuncias} />}
+        refreshControl={<RefreshControl refreshing={loading || filtrando} onRefresh={fetchDenuncias} />}
         ListEmptyComponent={
           <View style={styles.emptyState}>
             <Ionicons name="document-text-outline" size={56} color="#d1d5db" />
-            <Text style={styles.emptyTitle}>Nenhuma denúncia encontrada</Text>
+            <Text style={styles.emptyTitle}>
+              {loading || filtrando ? 'Carregando...' : error ?? 'Nenhuma denúncia encontrada'}
+            </Text>
           </View>
         }
         showsVerticalScrollIndicator={false}
@@ -215,7 +239,10 @@ export default function DenunciasGestorScreen() {
 
       <Modal visible={showDetail} animationType="slide" presentationStyle="pageSheet">
         {selectedDenuncia && (() => {
-          const imgs = parseImagens(selectedDenuncia.imagens);
+          const anexo = anexos?.id === selectedDenuncia.id ? anexos : null;
+          const imgs = anexo?.imagens ?? [];
+          // Estado final não muda mais: o backend recusa com 409.
+          const encerrada = isFinalizada(selectedDenuncia.situacao);
           return (
             <SafeAreaView style={{ flex: 1, backgroundColor: '#f0f4f8' }}>
               <View style={styles.detailHeader}>
@@ -246,10 +273,17 @@ export default function DenunciasGestorScreen() {
                   <Text style={styles.detailValue}>{selectedDenuncia.bairroOcorrencia}</Text>
                 </View>
                 <View style={styles.detailCard}>
+                  <Text style={styles.detailLabel}>Data da Ocorrência</Text>
+                  <Text style={styles.detailValue}>{formatarData(selectedDenuncia.dataOcorrencia)}</Text>
+                </View>
+                <View style={styles.detailCard}>
                   <Text style={styles.detailLabel}>Descrição</Text>
                   <Text style={styles.detailValue}>{selectedDenuncia.descricaoOcorrencia}</Text>
                 </View>
 
+
+                {!anexo && <ActivityIndicator size="small" color="#6498c9" />}
+                {!!anexo?.erro && <Text style={styles.erroCarga}>Imagens indisponíveis: {anexo.erro}</Text>}
 
                 {imgs.length > 0 && (
                   <View style={styles.detailCard}>
@@ -273,19 +307,17 @@ export default function DenunciasGestorScreen() {
                 <Text style={styles.detailLabel}>Alterar Status</Text>
                 <View style={{ gap: 8 }}>
                   {SITUACOES.map((s) => {
-                    const cfg = getSit(s);
-                    const current = selectedDenuncia.situacao === s;
-                    // Estado final não muda mais: o backend recusa com 409.
-                    const encerrada = ['finalizada', 'resolvido'].includes(selectedDenuncia.situacao.toLowerCase());
+                    const cfg = configSituacao(s);
+                    const current = normalizarSituacao(selectedDenuncia.situacao) === s;
                     return (
                       <TouchableOpacity
                         key={s}
-                        style={[styles.statusBtn, current && styles.statusBtnActive, { borderColor: cfg.text }]}
+                        style={[styles.statusBtn, { borderColor: cfg.text }, current && styles.statusBtnActive]}
                         onPress={() => handleUpdateStatus(s)}
-                        disabled={current || encerrada || updatingStatus}
+                        disabled={current || encerrada || updatingStatus !== null}
                         accessibilityLabel={`Marcar como ${cfg.label}`}
                       >
-                        {updatingStatus && current
+                        {updatingStatus === s
                           ? <ActivityIndicator size="small" color={cfg.text} />
                           : <Text style={[styles.statusBtnText, { color: current ? '#fff' : cfg.text }]}>
                               {cfg.label} {current ? '✓' : ''}
@@ -313,6 +345,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: { fontSize: 20, fontWeight: '800', color: '#1e3a5f' },
   headerSub: { fontSize: 13, color: '#9ca3af', marginTop: 2 },
+  erroCarga: { fontSize: 12, color: '#B91C1C', marginTop: 2 },
   logoutBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#EFF6FF', alignItems: 'center', justifyContent: 'center' },
 
   searchWrapper: {

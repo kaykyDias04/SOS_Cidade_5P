@@ -51,3 +51,8 @@ export function validarTransicao(atual: string, nova: string): void {
     throw new TransicaoInvalidaError(atual, nova);
   }
 }
+
+/** Grafia gravada no banco: o web e o mobile compartilham os mesmos dois valores. */
+export function situacaoCanonica(situacao: string): 'Em Andamento' | 'Finalizada' {
+  return ESTADOS_FINAIS.has(normalizar(situacao)) ? 'Finalizada' : 'Em Andamento';
+}

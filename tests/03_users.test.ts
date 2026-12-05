@@ -144,15 +144,16 @@ describe('SUT API Tests - Módulo 03: Gestão de Usuários (/users)', () => {
       });
     });
 
-    it('CT-USR-09: Deve responder com status 500 ao tentar excluir usuário inexistente no banco', async () => {
+    it('CT-USR-09: Deve responder com status 404 ao tentar excluir usuário inexistente no banco', async () => {
       const response = await request(app)
         .delete('/users/99999')
         .set('Authorization', getBearerHeader(tokenGestor));
 
-      expect(response.status).toBe(500);
+      expect(response.status).toBe(404);
       expect(response.body).toEqual({
         success: false,
-        error: 'Erro interno no servidor',
+        error: 'Usuário não encontrado',
+        code: 'NOT_FOUND',
       });
     });
   });

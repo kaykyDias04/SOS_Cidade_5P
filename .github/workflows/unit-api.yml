@@ -10,7 +10,6 @@ on:
 
 permissions:
   contents: read
-  issues: write # abrir issue automática quando a main quebra
 
 # Um push novo na mesma branch cancela a execução anterior ainda em andamento.
 concurrency:
@@ -21,11 +20,16 @@ jobs:
   unit-api:
     name: unit-api # o nome é o que aparece na regra de proteção da main; não mudar
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read # taxa de sucesso das execuções no relatório de qualidade
+    outputs:
+      artefato-url: ${{ steps.artefato.outputs.artifact-url }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -69,7 +73,7 @@ jobs:
 
       - name: Salvar quarentena e revisão separadamente
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gestao-quarentena
           path: relatorios/
@@ -79,7 +83,7 @@ jobs:
       - name: Salvar resultados dos testes
         id: artefato
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: resultados-testes
           path: resultados/
@@ -89,7 +93,7 @@ jobs:
       # Sobe artefato dedicado com relatórios de cobertura (HTML e LCOV)
       - name: Salvar relatório de cobertura
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: relatorio-cobertura
           path: |
@@ -104,10 +108,65 @@ jobs:
         with:
           pasta-xml: resultados
 
-      # Só no push na main: em PR, falhar durante o desenvolvimento é normal e
-      # viraria barulho. Na main, falha quer dizer que algo quebrado entrou.
+  # ETL, MCP, painel e scripts de relatório. Sem banco, Mongo nem Gemini: tudo simulado.
+  python-testes:
+    name: python-testes
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            ETL/requirements.txt
+            MCP/requirements.txt
+      - name: Instalar dependências Python
+        run: python -m pip install -r ETL/requirements.txt -r MCP/requirements.txt
+      - name: Testes Python (ETL e MCP)
+        run: python -m unittest discover -s ETL/tests -v
+
+  app-testes:
+    name: app-testes (${{ matrix.app }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [frontend, mobile]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
+      - name: Instalar dependências
+        run: npm ci
+        working-directory: ${{ matrix.app }}
+      - name: Testes unitários
+        run: npm test
+        working-directory: ${{ matrix.app }}
+
+  # Job separado para que a permissão de escrita nunca esteja disponível a quem executa
+  # código de branch ou PR. Só no push na main: em PR, falhar durante o desenvolvimento é
+  # normal e viraria barulho. Na main, falha quer dizer que algo quebrado entrou.
+  abrir-issue-falha:
+    name: abrir-issue-falha
+    needs: [unit-api, python-testes, app-testes]
+    if: ${{ failure() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Baixar resultados dos testes
+        continue-on-error: true # a falha pode ter ocorrido antes de existir artefato
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: resultados-testes
+          path: resultados/
       - name: Abrir issue de falha
-        if: ${{ failure() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: ./.github/actions/abrir-issue-falha
         with:
-          artefato-url: ${{ steps.artefato.outputs.artifact-url }}
+          artefato-url: ${{ needs.unit-api.outputs.artefato-url }}

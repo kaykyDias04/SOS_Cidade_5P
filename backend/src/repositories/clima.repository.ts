@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
+import { prismaDaIa } from '../lib/prisma-ai';
 
 export interface ClimaRegistroDb {
   data: Date;
@@ -66,7 +67,7 @@ export class ClimaRepository {
   async executarSelectSomenteLeitura(sqlSeguro: string, limite = 21): Promise<Record<string, unknown>[]> {
     const wrappedSql = `SELECT * FROM (${sqlSeguro}) AS _clima_q LIMIT ${limite}`;
 
-    return prisma.$transaction(async (tx) => {
+    return prismaDaIa().$transaction(async (tx) => {
       await tx.$executeRawUnsafe('SET LOCAL TRANSACTION READ ONLY');
       await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '5000'");
       const rows = await tx.$queryRawUnsafe<Record<string, unknown>[]>(wrappedSql);

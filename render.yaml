@@ -43,5 +43,11 @@ services:
       # Optional: AI assistant over NeonDB (POST /clima/perguntar)
       - key: GEMINI_API_KEY
         sync: false
+      # Read-only database role used by the AI assistant (prisma/sql/papel-somente-leitura.sql)
+      - key: AI_DATABASE_URL
+        sync: false
+      # Only raise after checking req.ip in the published API: too high lets clients forge their IP.
+      - key: TRUST_PROXY
+        value: 1
       - key: GEMINI_MODEL
         value: gemini-2.5-flash

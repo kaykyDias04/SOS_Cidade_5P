@@ -1,5 +1,9 @@
 import { Skeleton } from "@/src/components/ui/skeleton";
 
+// Larguras e alturas fixas: valores aleatórios mudariam a cada renderização.
+const LARGURAS = [78, 66, 58, 49, 41, 34, 27, 22];
+const ALTURAS = [140, 118, 96, 128, 74, 104, 62, 88, 52, 44];
+
 export function DashboardSkeleton() {
   return (
     <div className="w-full space-y-4">
@@ -36,10 +40,10 @@ export function DashboardSkeleton() {
           <div className="lg:col-span-8 bg-white border border-stone-200 rounded-xl p-4 shadow-sm flex flex-col min-h-[230px]">
             <Skeleton className="h-4 w-48 mb-4" />
             <div className="flex-1 w-full flex flex-col gap-2 justify-center">
-              {[...Array(8)].map((_, i) => (
+              {LARGURAS.map((largura, i) => (
                 <div key={i} className="flex items-center w-full gap-2">
                   <Skeleton className="h-3 w-24" />
-                  <Skeleton className="h-4" style={{ width: `${Math.max(20, Math.random() * 80)}%` }} />
+                  <Skeleton className="h-4" style={{ width: `${largura}%` }} />
                 </div>
               ))}
             </div>
@@ -56,11 +60,11 @@ export function DashboardSkeleton() {
           <div className="lg:col-span-12 bg-white border border-stone-200 rounded-xl p-4 shadow-sm flex flex-col min-h-[230px]">
             <Skeleton className="h-4 w-64 mb-6" />
             <div className="h-54 w-full flex items-end justify-between px-2 gap-2">
-              {[...Array(10)].map((_, i) => (
+              {ALTURAS.map((altura, i) => (
                 <div key={i} className="flex flex-col items-center gap-2 flex-1">
                   <Skeleton
                     className="w-full rounded-t-sm"
-                    style={{ height: `${Math.max(40, Math.random() * 150)}px` }}
+                    style={{ height: `${altura}px` }}
                   />
                   <Skeleton className="h-3 w-full" />
                 </div>

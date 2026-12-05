@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { authAPI } from '@/src/lib/api';
-import Cookies from 'js-cookie';
+import { authAPI, definirTratadorDeSessaoInvalida } from '@/src/lib/api';
+import { useDenunciasStore } from '@/src/store/useDenunciasStore';
 
 export interface User {
   name: string;
@@ -10,71 +10,92 @@ export interface User {
   id?: number;
 }
 
+// A sessão é o cookie HttpOnly, que o JavaScript não lê. Aqui fica só o perfil
+// para exibição; ele é descartado sempre que a sessão termina.
 interface AuthState {
   user: User | null;
-  isAuthenticated: boolean;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<{ success: boolean; role?: string; error?: string }>;
-  logout: () => Promise<void>;
-  setUser: (user: User | null) => void;
+  login: (email: string, password: string) => Promise<{ success: boolean; role?: User['role']; error?: string }>;
+  /** Retorna false quando o servidor não confirmou a saída (o cookie continua válido). */
+  logout: () => Promise<boolean>;
+  limparSessaoLocal: () => void;
+}
+
+function descartarDadosDoUsuario() {
+  useDenunciasStore.getState().limpar();
 }
 
 export const useAuthStore = create<AuthState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       user: null,
-      isAuthenticated: false,
       isLoading: false,
 
-      setUser: (user) => set({ user, isAuthenticated: !!user }),
+      limparSessaoLocal: () => {
+        descartarDadosDoUsuario();
+        set({ user: null });
+      },
 
       login: async (email, password) => {
         set({ isLoading: true });
-        try {
-          const response = await authAPI.login(email, password);
+        const response = await authAPI.login(email, password);
 
-          if (response.success && response.data) {
-            const rawRole = response.data.user.role;
-            const mappedRole: 'DENUNCIANTE' | 'GESTOR' =
-              rawRole === 'GESTOR' ? 'GESTOR' : 'DENUNCIANTE';
-
-            const userData: User = {
-              name: response.data.user.name,
-              role: mappedRole,
-              email: response.data.user.email,
-              id: Number(response.data.user.id || (response.data.user as any).sub),
-            };
-
-            Cookies.set('authToken', response.data.token, { expires: 7 });
-            Cookies.set('userRole', mappedRole, { expires: 7 });
-            set({ user: userData, isAuthenticated: true, isLoading: false });
-
-            return { success: true, role: mappedRole };
-          } else {
-            set({ isLoading: false });
-            return { success: false, error: response.error || 'Login failed' };
-          }
-        } catch (error) {
+        if (!response.success || !response.data) {
           set({ isLoading: false });
-          const message = error instanceof Error ? error.message : 'Login error';
-          return { success: false, error: message };
+          return { success: false, error: response.error };
         }
+
+        const { user } = response.data;
+        const role: User['role'] = user.role === 'GESTOR' ? 'GESTOR' : 'DENUNCIANTE';
+        descartarDadosDoUsuario();
+        set({ user: { id: Number(user.id), name: user.name, email: user.email, role }, isLoading: false });
+        return { success: true, role };
       },
 
       logout: async () => {
-        try {
-          await authAPI.logout();
-        } catch (error) {
-          console.error('Logout API error:', error);
-        }
-        Cookies.remove('authToken');
-        Cookies.remove('userRole');
-        set({ user: null, isAuthenticated: false });
+        const response = await authAPI.logout();
+        if (!response.success) return false;
+        get().limparSessaoLocal();
+        return true;
       },
     }),
     {
       name: 'auth-storage',
-      partialize: (state) => ({ user: state.user, isAuthenticated: state.isAuthenticated }),
+      // v1: deixou de gravar "isAuthenticated"; estados antigos são descartados.
+      version: 1,
+      migrate: () => ({ user: null }),
+      partialize: (state) => ({ user: state.user }),
     }
   )
 );
+
+// Versões anteriores gravavam "authToken" e "userRole" por JavaScript. O cookie
+// atual é HttpOnly e não aparece em document.cookie, então o que aparecer é legado.
+function removerCookiesLegados() {
+  for (const nome of ['authToken', 'userRole']) {
+    if (document.cookie.split('; ').some((c) => c.startsWith(`${nome}=`))) {
+      document.cookie = `${nome}=; path=/; max-age=0`;
+    }
+  }
+}
+
+let encerrando = false;
+
+// Primeiro o logout (a API apaga o cookie), depois o /login: sem isso o
+// middleware veria o cookie e devolveria o usuário para a área logada.
+async function encerrarSessaoExpirada() {
+  if (encerrando) return;
+  encerrando = true;
+  const saiu = await useAuthStore.getState().logout();
+  if (saiu) {
+    window.location.replace('/login?sessao=expirada');
+  } else {
+    // Sem confirmação não redireciona, para não entrar em laço.
+    encerrando = false;
+  }
+}
+
+if (typeof window !== 'undefined') {
+  removerCookiesLegados();
+  definirTratadorDeSessaoInvalida(() => void encerrarSessaoExpirada());
+}

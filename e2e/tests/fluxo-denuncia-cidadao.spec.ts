@@ -77,6 +77,8 @@ test('CT-E2E-01: cidadão se cadastra, registra uma denúncia e a encontra em Mi
   // 4. Verifica no histórico do cidadão
   await page.goto('/minhas-denuncias');
 
-  await expect(page.getByText(protocolo)).toBeVisible();
-  await expect(page.getByText('Buraco na Via')).toBeVisible();
+  // Escopo na tabela: a barra lateral também lista as denúncias recentes do cidadão.
+  const linha = page.getByRole('row').filter({ hasText: protocolo });
+  await expect(linha).toBeVisible();
+  await expect(linha).toContainText('Buraco na Via');
 });

@@ -84,7 +84,7 @@ A suíte contempla **47 cenários de testes automatizados**, categorizados em te
 | **CT-USR-06** | `GET /users` | Consulta sem query param `role` retorna array vazio `[]` | Regra Negócio | 200 OK | **Aprovado** |
 | **CT-USR-07** | `DELETE /users/:id` | Exclusão de usuário com ID numérico existente | Positivo | 200 OK | **Aprovado** |
 | **CT-USR-08** | `DELETE /users/:id` | Rejeição de ID alfanumérico inválido (ex: `abc`) | Validação | 400 Bad Request | **Aprovado** |
-| **CT-USR-09** | `DELETE /users/:id` | Exclusão de ID inexistente captura erro de persistência | Exceção | 500 Internal Server | **Aprovado** |
+| **CT-USR-09** | `DELETE /users/:id` | Exclusão de ID inexistente é reportada como não encontrada | Exceção | 404 Not Found | **Aprovado** |
 
 ### Módulo 04: Gestão de Denúncias e Ocorrências Urbanas (`04_denuncias.test.ts`)
 | ID | Endpoint | Descrição do Cenário | Tipo | Status HTTP | Resultado |

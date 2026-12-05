@@ -12,6 +12,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useDenunciasStore } from '@/store/useDenunciasStore';
+import { useNotificacoesStore } from '@/store/useNotificacoesStore';
+import { configSituacao } from '@/lib/status';
+import { infoTipo, TipoDenuncia } from '@/lib/tipos';
 import {
   CIDADE_PADRAO,
   climaAPI,
@@ -22,17 +25,20 @@ import {
   LIMIAR_ALERTA_PADRAO_MM,
 } from '@/lib/clima';
 
-const SITUACAO_COLORS: Record<string, { bg: string; text: string; label: string }> = {
-  PENDENTE: { bg: '#FEF3C7', text: '#92400E', label: 'Pendente' },
-  EM_ANDAMENTO: { bg: '#DBEAFE', text: '#1E40AF', label: 'Em Andamento' },
-  RESOLVIDO: { bg: '#D1FAE5', text: '#065F46', label: 'Resolvido' },
-  REJEITADO: { bg: '#FEE2E2', text: '#991B1B', label: 'Rejeitado' },
-};
+const CATEGORIAS: TipoDenuncia[] = [
+  'Foco de Dengue / Água Parada',
+  'Iluminação Pública',
+  "Falta D'Água",
+  'Alagamento / Esgoto',
+  'Descarte Irregular de Lixo',
+  'Buraco na Via',
+];
 
 export default function HomeDenuncianteScreen() {
   const router = useRouter();
   const { user, logout } = useAuthStore();
-  const { denuncias, loading, fetchDenuncias } = useDenunciasStore();
+  const { denuncias, loading, error, fetchDenuncias } = useDenunciasStore();
+  const { naoLidas, fetchNotificacoes } = useNotificacoesStore();
   const [climaResumo, setClimaResumo] = useState<ClimaResumoResponse | null>(null);
 
   const fetchClimaResumo = useCallback(async () => {
@@ -60,20 +66,16 @@ export default function HomeDenuncianteScreen() {
   const handleRefresh = useCallback(() => {
     fetchDenuncias();
     fetchClimaResumo();
-  }, [fetchDenuncias, fetchClimaResumo]);
+    fetchNotificacoes();
+  }, [fetchDenuncias, fetchClimaResumo, fetchNotificacoes]);
 
-
-  const minhasDenuncias = denuncias
-    .filter((d) => d.userId === user?.id)
-    .slice(0, 3);
+  // A store do cidadão já contém apenas as denúncias dele (/denuncias/minhas).
+  const minhasDenuncias = denuncias.slice(0, 3);
 
   const handleLogout = async () => {
     await logout();
     router.replace('/');
   };
-
-  const getSituacao = (situacao: string) =>
-    SITUACAO_COLORS[situacao] || { bg: '#F3F4F6', text: '#374151', label: situacao };
 
   const ultimoClima = climaResumo?.kpis?.ultimoRegistro ?? null;
   const ultimaChuvaMm = ultimoClima?.precipitacaoMm ?? null;
@@ -91,10 +93,22 @@ export default function HomeDenuncianteScreen() {
 
 
         <View style={styles.header}>
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={styles.greeting}>Olá, {user?.name?.split(' ')[0]}</Text>
             <Text style={styles.headerSub}>Como podemos ajudar sua cidade hoje?</Text>
           </View>
+          <TouchableOpacity
+            onPress={() => router.push('/notificacoes')}
+            style={[styles.logoutBtn, { marginRight: 8 }]}
+            accessibilityLabel={naoLidas > 0 ? `Notificações, ${naoLidas} não lidas` : 'Notificações'}
+          >
+            <Ionicons name="notifications-outline" size={22} color="#6498c9" />
+            {naoLidas > 0 && (
+              <View style={styles.notifBadge}>
+                <Text style={styles.notifBadgeText}>{naoLidas > 99 ? '99+' : naoLidas}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
           <TouchableOpacity onPress={handleLogout} style={styles.logoutBtn} accessibilityLabel="Sair">
             <Ionicons name="log-out-outline" size={22} color="#6498c9" />
           </TouchableOpacity>
@@ -216,22 +230,15 @@ export default function HomeDenuncianteScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Categorias</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-            {[
-              { label: 'Dengue', icon: 'bug-outline' as const },
-              { label: 'Iluminação', icon: 'bulb-outline' as const },
-              { label: "Água", icon: 'water-outline' as const },
-              { label: 'Alagamento', icon: 'thunderstorm-outline' as const },
-              { label: 'Lixo', icon: 'trash-outline' as const },
-              { label: 'Buraco', icon: 'warning-outline' as const },
-            ].map((cat, i) => (
+            {CATEGORIAS.map((tipo) => (
               <TouchableOpacity
-                key={i}
+                key={tipo}
                 style={styles.chip}
                 onPress={() => router.push('/nova-denuncia')}
-                accessibilityLabel={cat.label}
+                accessibilityLabel={infoTipo(tipo).curto}
               >
-                <Ionicons name={cat.icon} size={18} color="#6498c9" />
-                <Text style={styles.chipLabel}>{cat.label}</Text>
+                <Ionicons name={infoTipo(tipo).icone} size={18} color="#6498c9" />
+                <Text style={styles.chipLabel}>{infoTipo(tipo).curto}</Text>
               </TouchableOpacity>
             ))}
           </ScrollView>
@@ -246,6 +253,8 @@ export default function HomeDenuncianteScreen() {
             </TouchableOpacity>
           </View>
 
+          {!!error && <Text style={styles.erroCarga}>{error}</Text>}
+
           {minhasDenuncias.length === 0 ? (
             <View style={styles.emptyState}>
               <Ionicons name="document-text-outline" size={48} color="#d1d5db" />
@@ -254,7 +263,7 @@ export default function HomeDenuncianteScreen() {
             </View>
           ) : (
             minhasDenuncias.map((d) => {
-              const sit = getSituacao(d.situacao);
+              const sit = configSituacao(d.situacao);
               return (
                 <TouchableOpacity
                   key={d.id}
@@ -299,6 +308,12 @@ const styles = StyleSheet.create({
   },
   greeting: { fontSize: 20, fontWeight: '800', color: '#1e3a5f' },
   headerSub: { fontSize: 13, color: '#6b7280', marginTop: 2 },
+  notifBadge: {
+    position: 'absolute', top: -2, right: -2, minWidth: 18, height: 18, borderRadius: 9,
+    backgroundColor: '#EF4444', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4,
+  },
+  notifBadgeText: { color: '#fff', fontSize: 10, fontWeight: '800' },
+  erroCarga: { fontSize: 13, color: '#B91C1C', marginBottom: 10 },
   logoutBtn: {
     width: 40, height: 40, borderRadius: 20, backgroundColor: '#EFF6FF',
     alignItems: 'center', justifyContent: 'center',

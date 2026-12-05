@@ -34,15 +34,12 @@ export async function registrarNotificacoes(): Promise<boolean> {
   }
 }
 
-/** Dispara uma notificação local avisando que a situação da denúncia mudou. */
-export async function notificarMudancaStatus(protocolo: string, tipo: string, situacao: string) {
+/** Aviso local de uma notificação nova recebida de /notificacoes (só no app nativo). */
+export async function avisarNoAparelho(mensagem: string) {
   if (isWeb) return;
   try {
     await Notifications.scheduleNotificationAsync({
-      content: {
-        title: 'Denúncia atualizada',
-        body: `${tipo} (#${protocolo}) agora está: ${situacao}`,
-      },
+      content: { title: 'Denúncia atualizada', body: mensagem },
       trigger: null,
     });
   } catch (e) {

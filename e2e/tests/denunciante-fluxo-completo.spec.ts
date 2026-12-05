@@ -115,6 +115,6 @@ test.describe.serial('Jornada do Cidadão: cadastro, login e registro de denúnc
 
     // Oráculo: o protocolo recém-gerado aparece no histórico do próprio cidadão
     await page.goto('/minhas-denuncias');
-    await expect(page.getByText(protocolo!).first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('row').filter({ hasText: protocolo! })).toBeVisible({ timeout: 10_000 });
   });
 });

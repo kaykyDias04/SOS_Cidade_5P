@@ -10,6 +10,10 @@ if (!/^[0-9a-fA-F]{64}$/.test(encryptionKeyHex)) {
   throw new Error('DATA_ENCRYPTION_KEY deve conter exatamente 32 bytes em hexadecimal.');
 }
 
+if (process.env.NODE_ENV === 'production' && /^(0123456789abcdef){4}$/i.test(encryptionKeyHex)) {
+  console.warn('[crypto] DATA_ENCRYPTION_KEY é a chave de exemplo do repositório: os dados não estão protegidos.');
+}
+
 const encryptionKey = Buffer.from(encryptionKeyHex, 'hex');
 const algorithm = 'aes-256-gcm';
 const ivLength = 12;

@@ -7,7 +7,7 @@ jest.mock('../../src/lib/redis', () => ({
 }));
 
 import { decrypt } from '../../src/lib/crypto';
-import { redisGet } from '../../src/lib/redis';
+import { redisDel, redisGet, redisKeys, redisSet } from '../../src/lib/redis';
 import { DenunciaRepository } from '../../src/repositories/denuncia.repository';
 import { DenunciaService } from '../../src/services/denuncia.service';
 
@@ -72,5 +72,36 @@ describe('DenunciaService: privacidade da denúncia e histórico do cidadão', (
     expect(listar).toHaveBeenCalledWith(0, 50, 7);
     expect(contar).toHaveBeenCalledWith(7);
     expect(redisGet).toHaveBeenCalledWith('denuncias:7:1:50');
+  });
+
+  it('UN-DENUNCIA-06: leitura que termina depois de uma gravação não deixa a lista antiga no cache', async () => {
+    const cache = new Map<string, string>();
+    jest.mocked(redisGet).mockImplementation(async (chave) => cache.get(chave) ?? null);
+    jest.mocked(redisSet).mockImplementation(async (chave, valor) => void cache.set(chave, valor));
+    jest.mocked(redisKeys).mockImplementation(async (padrao) =>
+      [...cache.keys()].filter((chave) => chave.startsWith(padrao.replace('*', ''))),
+    );
+    jest.mocked(redisDel).mockImplementation(async (...chaves) => chaves.forEach((chave) => cache.delete(chave)));
+
+    let concluirLeituraLenta!: () => void;
+    let leituraLentaComecou!: () => void;
+    const comecou = new Promise<void>((resolve) => (leituraLentaComecou = resolve));
+    listar.mockImplementationOnce(() => {
+      leituraLentaComecou();
+      return new Promise((resolve) => (concluirLeituraLenta = () => resolve([])));
+    });
+
+    const service = new DenunciaService();
+    const leituraLenta = service.getDenuncias(1, 50, 1);
+    await comecou;
+    const criada = await service.createDenuncia({ ...base, identificacao: true });
+    concluirLeituraLenta();
+    await leituraLenta;
+
+    listar.mockResolvedValue([{ id: criada.id, identificacao: true, userId: 1 }] as any);
+    contar.mockResolvedValue(1);
+    const depois = await service.getDenuncias(1, 50, 1);
+
+    expect(depois.data).toHaveLength(1);
   });
 });

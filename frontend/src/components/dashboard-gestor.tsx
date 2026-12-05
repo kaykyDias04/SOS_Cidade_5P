@@ -29,6 +29,8 @@ import {
   Minus
 } from "lucide-react";
 import { DashboardSkeleton } from "@/src/components/dashboard-skeleton";
+import { ErroDeCarga } from "@/src/components/erro-de-carga";
+import { isFinalizada, isTipoCritico, normalizarSituacao } from "@/src/lib/denuncia.mjs";
 
 const COLORS = ['rgba(44, 105, 175, 1)', '#58d69bff', '#ffdd55ff', '#c65b5bff', '#b48edcff', '#8fa2b9ff'];
 
@@ -38,10 +40,39 @@ function getHoursDiff(start: string, end: string) {
   return (e - s) / (1000 * 60 * 60);
 }
 
-const CRITICAL_TYPES = ["animal de grande porte solto", "foco de dengue / água parada", "vazamento de água potável", "buraco na via"];
+// Map: tipo e bairro são texto livre e não podem colidir com chaves de objeto.
+function contarPor<T>(itens: T[], chave: (item: T) => string) {
+  const contagem = new Map<string, number>();
+  for (const item of itens) contagem.set(chave(item), (contagem.get(chave(item)) ?? 0) + 1);
+  return contagem;
+}
+
+interface TooltipTiposProps {
+  active?: boolean;
+  payload?: Array<{ value: number; payload: { trend: number } }>;
+  label?: React.ReactNode;
+  mostrarVariacao: boolean;
+}
+
+function TooltipTipos({ active, payload, label, mostrarVariacao }: TooltipTiposProps) {
+  if (!active || !payload?.length) return null;
+  const { value, payload: item } = payload[0];
+  const { trend } = item;
+  return (
+    <div className="bg-white border border-stone-100 shadow-sm p-3 rounded-lg text-xs space-y-1">
+      <p className="font-bold text-stone-700">{label}</p>
+      <p className="text-sky-700">Volume: {value}</p>
+      {mostrarVariacao && (
+        <p className={`font-semibold ${trend > 0 ? 'text-rose-600' : trend < 0 ? 'text-emerald-600' : 'text-stone-400'}`}>
+          {trend > 0 ? `+${trend.toFixed(1)}%` : trend < 0 ? `${trend.toFixed(1)}%` : '0%'} vs anterior
+        </p>
+      )}
+    </div>
+  );
+}
 
 export function DashboardGestor() {
-  const { denuncias, loading, error } = useDenuncias(1, 1000);
+  const { denuncias, loading, error, refetch } = useDenuncias("todas");
 
   const [bairroFilter, setBairroFilter] = useState("Todos");
   const [situacaoFilter, setSituacaoFilter] = useState("Todas");
@@ -53,7 +84,7 @@ export function DashboardGestor() {
   }, [denuncias]);
 
   const situacoesUnicas = useMemo(() => {
-    const situacoes = new Set(denuncias.map((d) => d.situacao));
+    const situacoes = new Set(denuncias.map((d) => normalizarSituacao(d.situacao)));
     return ["Todas", ...Array.from(situacoes)].sort();
   }, [denuncias]);
 
@@ -68,7 +99,7 @@ export function DashboardGestor() {
 
     denuncias.forEach(d => {
       if (bairroFilter !== "Todos" && d.bairroOcorrencia !== bairroFilter) return;
-      if (situacaoFilter !== "Todas" && d.situacao !== situacaoFilter) return;
+      if (situacaoFilter !== "Todas" && normalizarSituacao(d.situacao) !== situacaoFilter) return;
 
       const dDate = new Date(d.createdAt).getTime();
       const diffMs = now.getTime() - dDate;
@@ -89,7 +120,7 @@ export function DashboardGestor() {
 
   const calculateMetrics = (data: typeof denuncias) => {
     const total = data.length;
-    const resolved = data.filter(d => d.situacao.toLowerCase() === "finalizada");
+    const resolved = data.filter(d => isFinalizada(d.situacao));
     const resolutividade = total > 0 ? (resolved.length / total) * 100 : 0;
 
     let slaSum = 0;
@@ -98,10 +129,7 @@ export function DashboardGestor() {
     });
     const slaAvg = resolved.length > 0 ? slaSum / resolved.length : 0;
 
-    const critical = data.filter(d =>
-      d.situacao.toLowerCase() !== "finalizada" &&
-      CRITICAL_TYPES.includes(d.tipoDenuncia.toLowerCase())
-    ).length;
+    const critical = data.filter(d => !isFinalizada(d.situacao) && isTipoCritico(d.tipoDenuncia)).length;
 
     return { total, resolutividade, slaAvg, critical };
   };
@@ -140,51 +168,44 @@ export function DashboardGestor() {
   };
 
   const dataPorTipo = useMemo(() => {
-    const contagem = currentPeriodDenuncias.reduce((acc, d) => {
-      acc[d.tipoDenuncia] = (acc[d.tipoDenuncia] || 0) + 1;
-      return acc;
-    }, {} as Record<string, number>);
+    const atual = contarPor(currentPeriodDenuncias, (d) => d.tipoDenuncia);
+    const anterior = contarPor(previousPeriodDenuncias, (d) => d.tipoDenuncia);
 
-    const prevContagem = previousPeriodDenuncias.reduce((acc, d) => {
-      acc[d.tipoDenuncia] = (acc[d.tipoDenuncia] || 0) + 1;
-      return acc;
-    }, {} as Record<string, number>);
-
-    return Object.entries(contagem)
-      .map(([name, value]) => {
-        const prevValue = prevContagem[name] || 0;
-        const trend = prevValue > 0 ? ((value - prevValue) / prevValue) * 100 : (value > 0 ? 100 : 0);
-        return { name, value, trend };
-      })
+    return Array.from(atual, ([name, value]) => {
+      const prevValue = anterior.get(name) ?? 0;
+      const trend = prevValue > 0 ? ((value - prevValue) / prevValue) * 100 : (value > 0 ? 100 : 0);
+      return { name, value, trend };
+    })
       .sort((a, b) => b.value - a.value)
       .slice(0, 8);
   }, [currentPeriodDenuncias, previousPeriodDenuncias]);
 
-  const dataPorSituacao = useMemo(() => {
-    const contagem = currentPeriodDenuncias.reduce((acc, d) => {
-      acc[d.situacao] = (acc[d.situacao] || 0) + 1;
-      return acc;
-    }, {} as Record<string, number>);
-    return Object.entries(contagem).map(([name, value]) => ({ name, value }));
-  }, [currentPeriodDenuncias]);
+  const dataPorSituacao = useMemo(
+    () =>
+      Array.from(
+        contarPor(currentPeriodDenuncias, (d) => normalizarSituacao(d.situacao)),
+        ([name, value]) => ({ name, value })
+      ),
+    [currentPeriodDenuncias]
+  );
 
   const dataPorBairro = useMemo(() => {
-    const contagem = currentPeriodDenuncias.reduce((acc, d) => {
-      if (!acc[d.bairroOcorrencia]) acc[d.bairroOcorrencia] = { count: 0, slaSum: 0, resolved: 0 };
-      acc[d.bairroOcorrencia].count += 1;
-      if (d.situacao.toLowerCase() === "finalizada") {
-        acc[d.bairroOcorrencia].resolved += 1;
-        acc[d.bairroOcorrencia].slaSum += getHoursDiff(d.createdAt, d.updatedAt);
+    const contagem = new Map<string, { count: number; slaSum: number; resolved: number }>();
+    for (const d of currentPeriodDenuncias) {
+      const bairro = contagem.get(d.bairroOcorrencia) ?? { count: 0, slaSum: 0, resolved: 0 };
+      bairro.count += 1;
+      if (isFinalizada(d.situacao)) {
+        bairro.resolved += 1;
+        bairro.slaSum += getHoursDiff(d.createdAt, d.updatedAt);
       }
-      return acc;
-    }, {} as Record<string, { count: number, slaSum: number, resolved: number }>);
+      contagem.set(d.bairroOcorrencia, bairro);
+    }
 
-    return Object.entries(contagem)
-      .map(([name, data]) => ({
-        name,
-        Volume: data.count,
-        "SLA Médio (h)": data.resolved > 0 ? parseFloat((data.slaSum / data.resolved).toFixed(1)) : 0
-      }))
+    return Array.from(contagem, ([name, data]) => ({
+      name,
+      Volume: data.count,
+      "SLA Médio (h)": data.resolved > 0 ? parseFloat((data.slaSum / data.resolved).toFixed(1)) : 0
+    }))
       .sort((a, b) => b.Volume - a.Volume)
       .slice(0, 10);
   }, [currentPeriodDenuncias]);
@@ -192,32 +213,8 @@ export function DashboardGestor() {
   if (loading) return <DashboardSkeleton />;
 
   if (error) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full min-h-[50vh] text-red-400">
-        <AlertCircle className="w-8 h-8 mb-4" />
-        <p className="text-sm">Erro ao carregar dados: {error}</p>
-      </div>
-    );
+    return <ErroDeCarga mensagem={`Erro ao carregar dados: ${error}`} onTentarNovamente={refetch} />;
   }
-
-  const CustomTooltipTipos = ({ active, payload, label }: any) => {
-    if (active && payload && payload.length) {
-      const { value, payload: dataPayload } = payload[0];
-      const trend = dataPayload.trend;
-      return (
-        <div className="bg-white border border-stone-100 shadow-sm p-3 rounded-lg text-xs space-y-1">
-          <p className="font-bold text-stone-700">{label}</p>
-          <p className="text-sky-700">Volume: {value}</p>
-          {periodoFilter !== "Todos" && (
-            <p className={`font-semibold ${trend > 0 ? 'text-rose-600' : trend < 0 ? 'text-emerald-600' : 'text-stone-400'}`}>
-              {trend > 0 ? `+${trend.toFixed(1)}%` : trend < 0 ? `${trend.toFixed(1)}%` : '0%'} vs anterior
-            </p>
-          )}
-        </div>
-      );
-    }
-    return null;
-  };
 
   return (
     <div className="w-full space-y-4">
@@ -234,7 +231,8 @@ export function DashboardGestor() {
 
           <div className="flex items-center gap-2">
             <select
-              className="bg-stone-50 border border-stone-200 text-stone-700 text-xs rounded-md focus:ring-sky-500 focus:border-sky-500 block py-1.5 px-2 outline-none cursor-pointer"
+              aria-label="Período"
+              className="bg-stone-50 border border-stone-200 text-stone-700 text-xs rounded-md focus:ring-2 focus:ring-sky-500 focus:border-sky-500 block py-1.5 px-2 outline-none cursor-pointer"
               value={periodoFilter}
               onChange={(e) => setPeriodoFilter(e.target.value)}
             >
@@ -246,7 +244,8 @@ export function DashboardGestor() {
 
           <div className="flex items-center gap-2">
             <select
-              className="bg-stone-50 border border-stone-200 text-stone-700 text-xs rounded-md focus:ring-sky-500 focus:border-sky-500 block py-1.5 px-2 outline-none cursor-pointer max-w-[120px] truncate"
+              aria-label="Bairro"
+              className="bg-stone-50 border border-stone-200 text-stone-700 text-xs rounded-md focus:ring-2 focus:ring-sky-500 focus:border-sky-500 block py-1.5 px-2 outline-none cursor-pointer max-w-[120px] truncate"
               value={bairroFilter}
               onChange={(e) => setBairroFilter(e.target.value)}
             >
@@ -258,7 +257,8 @@ export function DashboardGestor() {
 
           <div className="flex items-center gap-2">
             <select
-              className="bg-stone-50 border border-stone-200 text-stone-700 text-xs rounded-md focus:ring-sky-500 focus:border-sky-500 block py-1.5 px-2 outline-none cursor-pointer"
+              aria-label="Situação"
+              className="bg-stone-50 border border-stone-200 text-stone-700 text-xs rounded-md focus:ring-2 focus:ring-sky-500 focus:border-sky-500 block py-1.5 px-2 outline-none cursor-pointer"
               value={situacaoFilter}
               onChange={(e) => setSituacaoFilter(e.target.value)}
             >
@@ -342,7 +342,7 @@ export function DashboardGestor() {
                     <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} stroke="#f5f5f4" />
                     <XAxis type="number" allowDecimals={false} tick={{ fill: '#a8a29e', fontSize: 10 }} axisLine={false} tickLine={false} />
                     <YAxis dataKey="name" type="category" width={160} tick={{ fontSize: 10, fill: '#57534e', fontWeight: 500 }} axisLine={false} tickLine={false} />
-                    <Tooltip content={<CustomTooltipTipos />} cursor={{ fill: '#fafaf9' }} />
+                    <Tooltip content={<TooltipTipos mostrarVariacao={periodoFilter !== "Todos"} />} cursor={{ fill: '#fafaf9' }} />
                     <Bar dataKey="value" radius={[0, 4, 4, 0]} maxBarSize={20}>
                       {dataPorTipo.map((entry, index) => (
                         <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />

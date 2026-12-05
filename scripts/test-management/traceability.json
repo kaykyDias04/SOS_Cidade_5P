@@ -15,5 +15,13 @@
   {"file": "e2e/tests/status-denuncia-gestor-denunciante.spec.ts", "hu": "HU-08, HU-13 (parcial)", "criteria": "Gestor finaliza a denúncia e o denunciante vê a nova situação em Minhas Denúncias"},
   {"file": "backend/tests/unit/notificacao.test.ts", "hu": "HU-08, HU-13", "criteria": "Regras de disparo de notificação: envia em denúncia identificada com mudança de status; recusa em anônima, sem usuário ou sem mudança"},
   {"file": "tests/06_notificacoes.test.ts", "hu": "HU-08, HU-13", "criteria": "API /notificacoes: geração em mudança de status identificada, bloqueio em anônima e em 409, marcação como lida e isolamento entre usuários (401/403)"},
-  {"file": "e2e/tests/notificacao-denunciante.spec.ts", "hu": "HU-08, HU-13", "criteria": "Fluxo E2E completo de notificação ao denunciante: positivo (CT-E2E-09) e negativo para denúncia anônima (CT-E2E-10)"}
+  {"file": "e2e/tests/notificacao-denunciante.spec.ts", "hu": "HU-08, HU-13", "criteria": "Fluxo E2E completo de notificação ao denunciante: positivo (CT-E2E-09) e negativo para denúncia anônima (CT-E2E-10)"},
+  {"file": "tests/08_seguranca.test.ts", "hu": "HU-03 (parcial)", "criteria": "Autorização por dono e perfil, anonimato, campos definidos pelo servidor, validação, limites e sessão (CT-SEG); o que excede a HU é pressuposto de segurança do produto"},
+  {"file": "backend/tests/unit/clima-sql.test.ts", "hu": "Detalhe técnico (sem HU)", "criteria": "Validação do SQL gerado por IA (UN-SQL-01 e 02); mesmos vetores em ETL/tests/test_mcp_sql_seguro.py"},
+  {"file": "backend/tests/unit/senha-seed.test.ts", "hu": "Detalhe técnico (sem HU)", "criteria": "Senha do gestor no seed: banco remoto exige variável de ambiente (UN-SEED)"},
+  {"file": "frontend/tests/denuncia.test.mjs", "hu": "Detalhe técnico (sem HU)", "criteria": "Contrato web de datas, situação, tipos e corpo da denúncia (UN-WEBDATA, UN-WEBSIT, UN-WEBTIPO, UN-WEBFORM)"},
+  {"file": "frontend/tests/imagens.test.mjs", "hu": "Detalhe técnico (sem HU)", "criteria": "Formatos, tamanho e redimensionamento de imagens no web (UN-WEBIMG)"},
+  {"file": "frontend/tests/mapa.test.mjs", "hu": "Detalhe técnico (sem HU)", "criteria": "Agrupamento e geocodificação do mapa web (UN-WEBMAPA)"},
+  {"file": "frontend/tests/paginacao.test.mjs", "hu": "Detalhe técnico (sem HU)", "criteria": "Leitura de todas as páginas da API no web (UN-WEBPAG)"},
+  {"file": "frontend/tests/sessao.test.mjs", "hu": "HU-02, HU-03 (parcial)", "criteria": "Leitura do token, rotas por perfil e encerramento de sessão no web (UN-WEBSES)"}
 ]

@@ -6,8 +6,12 @@ export class UserRepository {
     return prisma.user.findUnique({ where: { email } });
   }
 
+  async findById(id: number) {
+    return prisma.user.findUnique({ where: { id } });
+  }
+
   async findByRole(role: string) {
-    return prisma.user.findMany({ 
+    return prisma.user.findMany({
       where: { role },
       select: {
         id: true,

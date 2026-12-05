@@ -1,54 +1,66 @@
 # SOS-Cidade Mobile
 
-App mobile (React Native + Expo) do projeto SOS-Cidade, consumindo o mesmo backend já usado pela versão web (`frontend/`). Build restrito a Android e iOS — sem PWA/web (não há `react-native-web` nas dependências nem configuração `web` no `app.json`, de propósito).
+App React Native + Expo (SDK 56, `expo-router`) do projeto S.O.S Cidade, consumindo o mesmo backend da versão web. Alvo principal: Android e iOS. O bundle web (`npm run web`) existe para desenvolvimento e demonstração.
 
-## Arquitetura: MVVM
+## Estrutura
 
-| Camada | Pasta | Responsabilidade |
-|---|---|---|
-| **Model** | `src/models/` | Só a forma dos dados (User, Denuncia). Nenhuma lógica. |
-| **View** | `src/screens/` | Só desenha a tela. Lê valores de um ViewModel e chama funções dele. Não decide regra de negócio. |
-| **ViewModel** | `src/viewmodels/` | Um hook customizado por tela. Guarda o estado (o que está nos campos, carregando, erro) e a lógica de "o que fazer quando o usuário faz uma ação". |
-| **Service** | `src/services/` | Conversa com o backend (fetch nos endpoints). Não sabe nada sobre tela. |
+| Pasta | Conteúdo |
+|---|---|
+| `app/` | Telas e navegação (`(public)`, `(denunciante)`, `(gestor)`) |
+| `src/store/` | Estado e ações (Zustand): sessão, denúncias, notificações |
+| `src/lib/` | Cliente da API e regras compartilhadas |
+| `src/components/` | Componentes reutilizáveis |
+| `tests/` | Testes unitários (`node --test`) |
 
-Fluxo de uma ação (ex: fazer login):
-
-```
-Usuário aperta "Entrar" na LoginScreen (View)
-  -> chama vm.handleLogin() (do useLoginViewModel)
-    -> ViewModel valida campos, chama AuthService.login() (Service)
-      -> Service faz a requisição HTTP pro backend
-    -> ViewModel guarda o token, atualiza o estado (loading, erro)
-  -> View re-renderiza sozinha porque o estado do ViewModel mudou
-```
-
-Por que separado assim: se amanhã a tela de login precisar mudar de visual completamente, o arquivo `LoginScreen.tsx` muda e mais nada — a lógica de autenticação continua intacta em `useLoginViewModel.ts`. E se o backend mudar um endpoint, só `authService.ts` muda.
-
-## Autenticação: como funciona no mobile (diferente do navegador)
-
-A versão web usa cookie (`httpOnly`) pra guardar a sessão — isso não existe da mesma forma num app nativo. Por isso:
-
-1. O login manda usuário/senha pro backend, que responde com `{ user, token }`
-2. O app guarda esse `token` usando `expo-secure-store` (armazenamento criptografado do dispositivo — nunca usar `AsyncStorage` puro pra isso, ele não é criptografado)
-3. Toda requisição seguinte manda esse token no header `Authorization: Bearer <token>`
-4. O middleware do backend já aceita esse header (não precisou mudar nada no backend)
+As regras sem dependência de React Native ficam em `src/lib/` e têm teste: `status`, `datas`, `tipos`, `denunciaPayload`, `sessao`, `erros`, `paginacao`, `geo` e `notificacoesRegra`. Entre esses módulos, imports de valor usam a extensão `.ts` para o Node conseguir executá-los.
 
 ## Como rodar
 
-1. Ajustar `API_BASE_URL` em `src/services/api.ts` para o IP da máquina rodando o backend (não usar `localhost` — no emulador/celular físico isso aponta pro próprio aparelho, não pro seu computador)
-2. `npm install`
-3. `npx expo start`
-4. Escanear o QR code com o app **Expo Go** (Android/iOS) ou apertar `a`/`i` no terminal pra abrir num emulador
+1. `npm install`
+2. Definir `EXPO_PUBLIC_API_URL` (variável de ambiente ou `.env` local) com o endereço do backend. Sem ela o app usa `http://localhost:8000`, que em celular físico aponta para o próprio aparelho: use o IP da máquina. Os builds EAS usam o valor de `eas.json`.
+3. `npm start` e abrir no emulador, no development build ou no Expo Go.
 
-## O que já está pronto (ponto de partida)
+## Verificações
 
-- Tela de Login, integrada com `POST /auth/login`
-- Tela de Nova Denúncia, integrada com `POST /denuncias`
-- Estrutura de pastas MVVM pronta pra o grupo continuar (próximas telas seguem o mesmo padrão: 1 model + 1 service + 1 viewmodel + 1 screen)
+```
+npm run typecheck
+npm test            # requer Node 22.18+ ou 24 (execução direta de .ts)
+```
 
-## O que falta (pro grupo continuar)
+## Sessão
 
-- Tela de listagem "Minhas Denúncias" (o Service `listarMinhas()` já existe em `denunciaService.ts`, falta só a tela)
-- Persistir a sessão entre aberturas do app (hoje, ao fechar o app, precisa logar de novo — falta ler o token salvo no `SecureStore` na inicialização)
-- Tratamento de "sem internet"
-- Telas do perfil GESTOR (dashboard, lista de todas as denúncias)
+- O login devolve `{ user, token }`; toda requisição envia `Authorization: Bearer <token>`, sem cookies.
+- Android/iOS: token no `expo-secure-store`. Web: `sessionStorage`, descartado ao fechar a aba.
+- Resposta 401, ou 403 com o cabeçalho `X-Session-Invalid: 1`, encerra a sessão e volta ao login. No web, o backend precisa expor esse cabeçalho no CORS.
+
+## Dados
+
+- O cidadão usa `/denuncias/minhas`; o gestor usa `/denuncias`. As listagens são carregadas por completo, em páginas de até 500, com `_imagens=0`. As imagens vêm de `GET /denuncias/:id` ao abrir o detalhe.
+- Situações: `Em Andamento` e `Finalizada` (`Resolvido`, de dados antigos, conta como finalizada).
+- Datas são enviadas em `YYYY-MM-DD` e exibidas em `dd/mm/aaaa`; registros antigos em `dd/mm/aaaa` também são lidos.
+- A lista de tipos em `src/lib/tipos.ts` deve ser igual à do portal web.
+
+## Notificações
+
+O cidadão vê em "Notificações" (sino na tela inicial) o que vem de `GET /notificacoes`. Com o app aberto, a lista é consultada a cada minuto e ao voltar para o primeiro plano; itens novos não lidos geram um aviso local no aparelho. Não há push remoto: com o app fechado nada é avisado. O servidor só notifica denúncias identificadas.
+
+## Permissões
+
+O app só pede acesso à galeria (anexar imagens) e permissão de notificação. Localização, câmera e microfone não são usados; câmera e microfone estão bloqueados na configuração do `expo-image-picker`.
+
+## Mapa no Android: chave do Google Maps (pendente)
+
+O `app.json` **não tem chave do Google Maps**. No Expo Go o mapa funciona com a chave do próprio Expo Go, mas em development build, preview ou produção (EAS) o `react-native-maps` no Android precisa de uma chave sua; sem ela a tela do mapa não funciona (pode fechar o app).
+
+Para configurar:
+
+1. No Google Cloud, ativar "Maps SDK for Android" e criar uma chave restrita ao pacote `com.soscidade.mobile` e à impressão SHA-1 do certificado de assinatura.
+2. Adicionar o plugin em `app.json` (ou ler de uma variável de ambiente em um `app.config.js`, para não versionar a chave):
+
+```json
+["react-native-maps", { "androidGoogleMapsApiKey": "SUA_CHAVE" }]
+```
+
+3. Gerar um novo build.
+
+A API não guarda coordenadas: a posição de cada marcador é aproximada pelo bairro e é sempre a mesma para a mesma denúncia. No web, o mapa é substituído por uma lista agrupada por bairro.

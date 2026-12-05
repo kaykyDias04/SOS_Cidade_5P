@@ -12,19 +12,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useAuthStore } from '@/store/useAuthStore';
 import { useDenunciasStore } from '@/store/useDenunciasStore';
 import { Denuncia } from '@/lib/api';
-
-const SITUACAO_CONFIG: Record<string, { bg: string; text: string; label: string; icon: string }> = {
-  'Em Andamento': { bg: '#DBEAFE', text: '#1E40AF', label: 'Em Andamento', icon: 'refresh-outline' },
-  'Resolvido':    { bg: '#D1FAE5', text: '#065F46', label: 'Resolvido',    icon: 'checkmark-circle-outline' },
-};
+import { configSituacao, normalizarSituacao, SITUACOES } from '@/lib/status';
+import { formatarData } from '@/lib/datas';
 
 export default function MinhasDenunciasScreen() {
   const router = useRouter();
-  const { user } = useAuthStore();
-  const { denuncias, loading, fetchDenuncias } = useDenunciasStore();
+  const { denuncias, loading, error, fetchDenuncias } = useDenunciasStore();
   const [search, setSearch] = useState('');
   const [filtroSituacao, setFiltroSituacao] = useState<string | null>(null);
 
@@ -32,23 +27,18 @@ export default function MinhasDenunciasScreen() {
     fetchDenuncias();
   }, []);
 
-  const minhas = denuncias.filter((d) => d.userId === user?.id);
-
-  const filtered = minhas.filter((d) => {
+  const filtered = denuncias.filter((d) => {
     const matchSearch =
       !search ||
       d.tipoDenuncia.toLowerCase().includes(search.toLowerCase()) ||
       d.bairroOcorrencia.toLowerCase().includes(search.toLowerCase()) ||
       d.protocolo.toLowerCase().includes(search.toLowerCase());
-    const matchFiltro = !filtroSituacao || d.situacao === filtroSituacao;
+    const matchFiltro = !filtroSituacao || normalizarSituacao(d.situacao) === filtroSituacao;
     return matchSearch && matchFiltro;
   });
 
-  const getSituacao = (situacao: string) =>
-    SITUACAO_CONFIG[situacao] || { bg: '#F3F4F6', text: '#374151', label: situacao, icon: 'help-outline' };
-
   const renderItem = ({ item }: { item: Denuncia }) => {
-    const sit = getSituacao(item.situacao);
+    const sit = configSituacao(item.situacao);
     return (
       <TouchableOpacity
         style={styles.card}
@@ -62,7 +52,7 @@ export default function MinhasDenunciasScreen() {
             <Text style={styles.tipoText}>{item.tipoDenuncia}</Text>
           </View>
           <View style={[styles.badge, { backgroundColor: sit.bg }]}>
-            <Ionicons name={sit.icon as any} size={12} color={sit.text} />
+            <Ionicons name={sit.icone} size={12} color={sit.text} />
             <Text style={[styles.badgeText, { color: sit.text }]}>{sit.label}</Text>
           </View>
         </View>
@@ -76,7 +66,7 @@ export default function MinhasDenunciasScreen() {
           </View>
           <View style={styles.infoRow}>
             <Ionicons name="calendar-outline" size={13} color="#9ca3af" />
-            <Text style={styles.infoText}>{new Date(item.dataOcorrencia).toLocaleDateString('pt-BR')}</Text>
+            <Text style={styles.infoText}>{formatarData(item.dataOcorrencia)}</Text>
           </View>
           <Text style={styles.protocoloText}>#{item.protocolo}</Text>
         </View>
@@ -93,7 +83,7 @@ export default function MinhasDenunciasScreen() {
 
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Minhas Denúncias</Text>
-        <Text style={styles.headerSub}>{minhas.length} no total</Text>
+        <Text style={styles.headerSub}>{denuncias.length} no total</Text>
       </View>
 
 
@@ -121,9 +111,9 @@ export default function MinhasDenunciasScreen() {
         contentContainerStyle={styles.filtros}
         style={{ flexGrow: 0, flexShrink: 0, height: 40, marginBottom: 8 }}
       >
-        {([null, 'Em Andamento', 'Resolvido'] as (string | null)[]).map((s) => {
+        {[null, ...SITUACOES].map((s) => {
           const active = filtroSituacao === s;
-          const label = s ? getSituacao(s).label : 'Todas';
+          const label = s ?? 'Todas';
           return (
             <TouchableOpacity
               key={String(s)}
@@ -149,7 +139,7 @@ export default function MinhasDenunciasScreen() {
             <Ionicons name="document-text-outline" size={56} color="#d1d5db" />
             <Text style={styles.emptyTitle}>Nenhuma denúncia encontrada</Text>
             <Text style={styles.emptyDesc}>
-              {search ? 'Tente outros termos de busca' : 'Suas denúncias aparecerão aqui'}
+              {error ?? (search ? 'Tente outros termos de busca' : 'Suas denúncias aparecerão aqui')}
             </Text>
           </View>
         }

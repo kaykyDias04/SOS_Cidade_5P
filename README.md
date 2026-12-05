@@ -28,10 +28,13 @@ O sistema possui uma arquitetura moderna dividida entre Frontend, Backend e serv
 - Ambiente: Node.js com Express
 - Linguagem: TypeScript
 - ORM: Prisma
-- Autenticacao: JSON Web Tokens (JWT) trafegados via Cookies (HttpOnly)
+- Autenticacao: JSON Web Tokens (JWT) em Cookie HttpOnly (web) ou cabecalho Bearer (mobile)
 - Banco de Dados: PostgreSQL
 - Cache: Redis (ioredis)
 - Tarefas Agendadas: node-cron
+
+### Mobile
+- Expo / React Native (`mobile/`), com o token guardado no SecureStore
 
 ---
 
@@ -40,7 +43,7 @@ O sistema possui uma arquitetura moderna dividida entre Frontend, Backend e serv
 ```text
 S.O.S-Cidade/
 ├── backend/                      # API REST em Node.js
-│   ├── prisma/                   # Schema do banco de dados relacional
+│   ├── prisma/                   # Schema, migrations, seeds e SQL do papel somente leitura
 │   └── src/
 │       ├── controllers/          # Controladores das rotas
 │       ├── jobs/                 # Tarefas agendadas (Cron)
@@ -55,15 +58,20 @@ S.O.S-Cidade/
 ├── frontend/                     # Aplicacao Web em Next.js
 │   ├── src/
 │   │   ├── app/                  # Rotas da aplicacao Web
-│   │   │   ├── (auth)/           # Contexto de autenticacao e login
+│   │   │   ├── login/            # Autenticacao e cadastro
 │   │   │   ├── (denunciante)/    # Interfaces restritas ao cidadao
 │   │   │   └── (gestor)/         # Interfaces restritas ao orgao publico
 │   │   ├── components/           # Componentes modulares e UI
-│   │   ├── lib/                  # Utilitarios (store, configuracao de api)
+│   │   ├── hooks/ e store/       # Estado e carga de dados
+│   │   ├── lib/                  # Cliente da API e regras compartilhadas (testadas)
 │   │   └── middleware.ts         # Protecao de rotas Next.js
 │   └── public/
 │
-└── docker-compose.yml            # Orquestracao dos servicos
+├── mobile/                       # Aplicativo Expo / React Native
+├── ETL/  MCP/  dashboard/        # Pipeline de dados, servidor MCP e painel Streamlit
+├── tests/  e2e/                  # Testes de API (Jest) e ponta a ponta (Playwright)
+├── docs/                         # Analises e evidencias de testes
+└── docker-compose.yml            # Orquestracao do ambiente local
 ```
 
 ---
@@ -76,7 +84,7 @@ O sistema lida primariamente com dois perfis com niveis de permissao e interface
 Pode realizar novas denuncias e visualizar seu proprio historico de ocorrencias (incluindo aquelas registradas sob anonimato em sua conta). Nao tem acesso aos dados gerais da cidade.
 
 2. Gestor (Poder Publico)
-Nao pode criar denuncias. Seu foco e a visualizacao. Possui acesso a uma listagem em tabela de todas as denuncias ativas na cidade do Recife, permitindo alterar a situacao de uma ocorrencia (Ex: Em Andamento -> Finalizada) e acompanhar a concentracao espacial dos problemas por bairro via Mapa de Ocorrencias.
+Nao pode criar denuncias (a API recusa). Pode cadastrar outros gestores. Possui acesso a uma listagem em tabela de todas as denuncias ativas na cidade do Recife, permitindo alterar a situacao de uma ocorrencia (Ex: Em Andamento -> Finalizada) e acompanhar a concentracao espacial dos problemas por bairro via Mapa de Ocorrencias.
 
 ---
 
@@ -84,26 +92,49 @@ Nao pode criar denuncias. Seu foco e a visualizacao. Possui acesso a uma listage
 
 Todo o ambiente de desenvolvimento e banco de dados foi integrado utilizando Docker para facilitar a execucao e eliminar problemas de compatibilidade.
 
+> O `docker-compose.yml` e apenas para desenvolvimento local: os valores padrao dele sao publicos.
+
 ### Pre-requisitos
 - Docker e Docker Compose instalados na maquina.
 
 ### Passos de Inicializacao
 
 1. Clone o repositorio e abra o terminal na raiz do projeto (mesmo local onde esta o arquivo docker-compose.yml).
-2. Execute o comando para construir e inicializar as maquinas virtuais:
-   ```bash
-   docker-compose up --build -d
+2. Construa e inicialize os servicos:
+   ```powershell
+   docker compose up --build -d
    ```
-3. O Docker iniciara automaticamente quatro servicos:
-   - Banco de Dados (PostgreSQL na porta 5432)
-   - Cache (Redis na porta 6379)
-   - Backend API (Node.js na porta 8000)
-   - Frontend Web (Next.js na porta 3000)
-
-4. Apos o terminal concluir a subida dos servicos, aguarde alguns segundos para a geracao das tabelas do banco.
-5. Acesse a aplicacao pelo navegador:
+3. Quatro servicos sobem: PostgreSQL (porta 5432, somente neste computador), Redis (6379, somente neste computador), API (8000) e Web (3000). A API aplica as migrations sozinha antes de iniciar.
+4. Crie o gestor de teste (a conta e a senha de desenvolvimento estao em `backend/prisma/seed.ts`):
+   ```powershell
+   docker compose exec api npx prisma db seed
+   ```
+5. Acesse pelo navegador:
    - Web App: http://localhost:3000
    - Documentacao da API (Swagger): http://localhost:8000/api-docs
+
+### Configuracao da API (`backend/.env.example`)
+
+| Variavel | Para que serve |
+|---|---|
+| `DATABASE_URL` / `DIRECT_URL` | Conexao do Prisma (com pool) e das migrations (direta) |
+| `REDIS_URL` | Cache das listagens |
+| `JWT_SECRET` | Assinatura das sessoes (obrigatoria) |
+| `DATA_ENCRYPTION_KEY` | 64 caracteres hexadecimais; criptografa os dados das denuncias. Nunca use a chave de exemplo em producao e nao troque a chave de um banco que ja tem dados |
+| `AI_DATABASE_URL` | Papel somente leitura usado pelo assistente de IA e pelo MCP (recomendado) |
+| `GEMINI_API_KEY` / `GEMINI_MODEL` | Assistente de IA; sem a chave, `/clima/perguntar` responde 503 |
+| `FRONTEND_URL` | Origens aceitas pelo CORS, separadas por virgula. Precisa incluir o endereco publicado do Web |
+| `TRUST_PROXY` | Quantidade de proxies a frente da API (padrao 1). So aumente depois de conferir o IP que a API enxerga: um valor alto demais permite forja-lo |
+| `ENABLE_SWAGGER` | Reativa o Swagger quando `NODE_ENV=production` |
+| `SEED_GESTOR_SENHA` / `SEED_DEMO_SENHA` | Obrigatorias para rodar os seeds em banco que nao seja local |
+
+O Web chama a API pelo proprio site, no caminho `/api`, para o cookie de sessao valer. O destino e definido por `API_PROXY_TARGET` (ou `NEXT_PUBLIC_API_URL`), com `http://localhost:8000` como padrao; o valor e gravado no `next build`. O cookie e `Secure`: fora de `localhost`, sirva o Web por HTTPS. Detalhes em `frontend/README.md` e, para o aplicativo, em `mobile/README.md`.
+
+### Banco publicado (Neon)
+
+1. Aplique as migrations: `npm --prefix backend run migrate:deploy` (o `npm start` da API tambem aplica).
+2. No console SQL do Neon, rode `backend/prisma/sql/papel-somente-leitura.sql` trocando a senha do papel `sos_ia_leitura`.
+3. Informe a URL desse papel em `AI_DATABASE_URL` na API e no `.env` do MCP. Sem ela, o SQL gerado pela IA roda com o usuario principal do banco e a unica barreira e o validador da aplicacao.
 
 ---
 
@@ -113,10 +144,14 @@ Todo o ambiente de desenvolvimento e banco de dados foi integrado utilizando Doc
 Para a visualizacao do Gestor, o frontend conta com um componente customizado de mapas que agrupa dinamicamente denuncias proximas por bairro utilizando Leaflet. Foi construido um fallback interno de coordenadas aproximadas dos bairros do Recife associado a uma consulta de Geocoding sob demanda.
 
 ### 2. Cache e Performance (Redis)
-Rotas custosas (como listar denuncias massivamente para os mapas) possuem cache no Redis. Para preservar consistencia, a politica de cache e limpa toda vez que qualquer operacao de escrita, atualizacao ou exclusao de denuncia e realizada. Um Cron job noturno garante que nao havera chaves residuais de longo prazo.
+Rotas custosas (como listar denuncias massivamente para os mapas) possuem cache no Redis, com os dados das denuncias ainda criptografados. Para preservar consistencia, a politica de cache e limpa toda vez que qualquer operacao de escrita, atualizacao ou exclusao de denuncia e realizada. Um Cron job noturno garante que nao havera chaves residuais de longo prazo.
 
 ### 3. Protecao e Rotas Seguras
-Ao fazer login, o backend injeta as credenciais do usuario em um Cookie seguro e criptografado (HttpOnly). O Frontend Next.js utiliza o seu Middleware de Servidor para validar se o usuario pode acessar determinada URL de acordo com o cargo armazenado na sessao, bloqueando tentativas de burla.
+Ao fazer login, o backend grava a sessao em um Cookie HttpOnly, que o JavaScript da pagina nao consegue ler. O Middleware do Next.js apenas direciona a navegacao conforme o cargo; quem autoriza de fato e a API, que confere a cada chamada se a conta ainda existe, o cargo e o dono do registro.
+
+- Denuncia anonima: o gestor nao recebe nem o nome nem o identificador do autor.
+- Limites por tempo: login (em 15 minutos, 10 falhas por IP e e-mail e 30 por conta, de qualquer IP), cadastro (50 por hora por IP) e assistente de IA (20 perguntas em 10 minutos por conta). Os contadores ficam em memoria. Quem acessa pelo Web chega a API pelo proxy e pode compartilhar o mesmo IP.
+- Assistente de IA e MCP: o SQL gerado passa por um validador com lista de tabelas e funcoes permitidas; use tambem o papel somente leitura.
 
 ---
 
@@ -124,31 +159,47 @@ Ao fazer login, o backend injeta as credenciais do usuario em um Cookie seguro e
 
 | Caminho da URL           | Publico-Alvo | Funcionalidade Principal                          |
 |--------------------------|--------------|---------------------------------------------------|
-| /                        | Todos        | Autenticacao e Direcionamento Inicial             |
+| /                        | Todos        | Pagina inicial                                    |
+| /login                   | Todos        | Autenticacao e cadastro                           |
 | /homepage-denunciante    | Denunciante  | Tela de boas-vindas do cidadao                    |
 | /nova-denuncia           | Denunciante  | Formulario guiado de abertura de denuncia         |
 | /minhas-denuncias        | Denunciante  | Historico de solicitacoes do usuario atual        |
 | /dashboard               | Gestor       | Visão estatística básica das denúncias + filtros  |
 | /denuncias-recentes      | Gestor       | Painel de administracao (Tabela de ocorrencias)   |
 | /mapa-ocorrencias        | Gestor       | Visao cartografica dos chamados em aberto         |
+| /inteligencia-climatica  | Gestor       | Indicadores climaticos e assistente de IA         |
+| /gestores                | Gestor       | Cadastro e remocao de gestores                    |
 
 ---
 
 ## Endpoints do Backend
 
-Todas as chamadas exigem autenticacao (exceto login/cadastro). Os dados tecnicos estruturados e modelos JSON devem ser acessados e testados nativamente atraves da pagina do Swagger.
+Todas as chamadas exigem autenticacao, exceto login, logout, cadastro de cidadao e `/health`. Os modelos JSON estao no Swagger.
 
-| Verbo HTTP | Endpoint            | Contexto                            |
-|------------|---------------------|-------------------------------------|
-| POST       | /auth/login         | Gera sessao de Cookie HttpOnly      |
-| POST       | /auth/logout        | Limpa Cookie da sessao              |
-| POST       | /users              | Cadastra novo cidadao               |
-| GET        | /denuncias          | Lista ocorrencias (suporta paginacao)|
-| POST       | /denuncias          | Registra uma nova ocorrencia        |
-| GET        | /denuncias/{id}     | Busca detalhes de uma ocorrencia    |
-| PATCH      | /denuncias/{id}     | Altera status da ocorrencia         |
-| DELETE     | /denuncias/{id}     | Remove uma ocorrencia do banco      |
+| Verbo  | Endpoint                    | Quem            | Contexto |
+|--------|-----------------------------|-----------------|----------|
+| POST   | /auth/login                 | Todos           | Abre a sessao (cookie HttpOnly e token) |
+| POST   | /auth/logout                | Todos           | Limpa o cookie |
+| POST   | /users                      | Todos           | Cadastra cidadao |
+| POST   | /users/gestores             | Gestor          | Cadastra gestor |
+| GET    | /users                      | Gestor          | Lista contas |
+| DELETE | /users/{id}                 | Gestor          | Remove conta (nao a propria) |
+| GET    | /denuncias                  | Gestor          | Lista com paginacao e filtros |
+| GET    | /denuncias/minhas           | Logado          | Denuncias da propria conta |
+| GET    | /denuncias/{id}             | Gestor ou autor | Detalhe (404 para os demais) |
+| POST   | /denuncias                  | Denunciante     | Registra ocorrencia |
+| PATCH  | /denuncias/{id}             | Gestor          | Altera a situacao |
+| DELETE | /denuncias/{id}             | Gestor          | Remove ocorrencia |
+| GET    | /notificacoes               | Logado          | Notificacoes da conta |
+| PATCH  | /notificacoes/lidas         | Logado          | Marca todas como lidas |
+| PATCH  | /notificacoes/{id}/lida     | Logado          | Marca uma como lida |
+| GET    | /clima/historico, /clima/resumo | Logado      | Dados climaticos |
+| GET    | /clima/correlacao           | Gestor          | Denuncias x clima |
+| POST   | /clima/perguntar            | Gestor          | Assistente de IA |
 
+Regras de `POST /denuncias`: tipo e bairro com ate 100 caracteres, descricao com ate 5000, `dataOcorrencia` em `AAAA-MM-DD` (aceita `dd/mm/aaaa`) e ate 4 imagens em data URL. Protocolo, situacao, nome e datas de registro sao definidos pelo servidor. A situacao e `Em Andamento` ou `Finalizada`.
+
+Parametros das listagens: `_page`, `_limit` (maximo 500), `_imagens=0` (omite as imagens), `tipoDenuncia`, `bairroOcorrencia` e `situacao`.
 
 ---
 
@@ -182,6 +233,7 @@ NeonDB PostgreSQL — Camada Prata (`clima_historico`, PK `(data, cidade)`, UPSE
 - `ETL/flow_prefect.py`: orquestração com **Prefect** (`@task` com `retries=3, retry_delay_seconds=10` nas etapas de rede e `@flow` `pipeline-clima-recife`), suportando execução sob demanda (`--inicio`, `--fim`, `--cidade`), modo efêmero local (`--ephemeral`, sem depender de `prefect server start`) e agendamento contínuo via `--serve` com cron diário `"0 6 * * *"` (`America/Recife`).
 - `ETL/run_etl.py`: executor direto da pipeline via CLI com suporte aos mesmos argumentos de janela dinâmica e cidade.
 - `MCP/`: servidor **FastMCP** somente leitura (`servidor.py`, `banco.py`, `assistente.py`, `cliente_teste.py`) conectado ao NeonDB e ao **Gemini (`gemini-2.5-flash`)**:
+  - **Conexao propria:** usa `AI_DATABASE_URL` quando definida, com `statement_timeout` e teto de linhas em toda consulta.
   - **Allowlist estrita:** somente `clima_historico` e `vw_denuncias_clima` podem ser listadas, descritas, contadas ou consultadas via SQL (bloqueando `User`, `Denuncia`, `Notificacao` e catálogos internos).
   - **Eficiência SSL:** `esquema_completo()`, `descrever_tabela()` e `contar_linhas()` executam em **1 única conexão SSL**.
   - **Proteção contra truncamento silencioso:** `BancoComLimite` usa `fetchmany(limite + 1)` e devolve `{linhas, total_retornado, limite, truncado, aviso}` ao cliente e ao Gemini.
@@ -243,3 +295,21 @@ NeonDB PostgreSQL — Camada Prata (`clima_historico`, PK `(data, cidade)`, UPSE
    ```powershell
    .\ETL\.venv\Scripts\python.exe -m unittest discover -s ETL/tests -v
    ```
+
+---
+
+## Testes
+
+```powershell
+npm --prefix backend run test:unit
+```
+
+```powershell
+npm --prefix frontend test
+```
+
+```powershell
+npm --prefix mobile test
+```
+
+Os testes de API ficam em `tests/` (banco simulado) e os testes ponta a ponta em `e2e/`. As saídas de rodadas geradas com apoio de IA ficam em `docs/testes/ia/`.

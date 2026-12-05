@@ -24,6 +24,11 @@ import {
   EstadoVazioClimatico,
 } from '@/src/components/inteligencia-climatica/estados-climaticos';
 
+function juntar(conhecidos: string[], novos: string[] | undefined) {
+  if (!novos?.length) return conhecidos;
+  return Array.from(new Set([...conhecidos, ...novos])).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
+
 export function InteligenciaClimatica() {
   const [abaAtiva, setAbaAtiva] = useState<AbaAtiva>('painel');
   const [filtros, setFiltros] = useState<FiltrosClima>(FILTROS_INICIAIS);
@@ -38,56 +43,56 @@ export function InteligenciaClimatica() {
 
   const requestIdRef = useRef(0);
 
-  const buscarCorrelacao = useCallback(async (params: FiltrosClima, modoAtualizacao = false) => {
+  const buscarCorrelacao = useCallback((params: FiltrosClima) => {
     const reqId = ++requestIdRef.current;
-    if (modoAtualizacao) {
-      setAtualizando(true);
-    } else {
-      setCarregando(true);
-    }
-    setErro(null);
 
-    const res = await climaAPI.correlacao({
-      cidade: 'recife',
-      dataInicio: params.dataInicio || undefined,
-      dataFim: params.dataFim || undefined,
-      chuva: params.chuva,
-      bairro: params.bairro || undefined,
-      tipoDenuncia: params.tipoDenuncia || undefined,
-      limiarAlertaMm: 20,
-    });
+    return climaAPI
+      .correlacao({
+        cidade: 'recife',
+        dataInicio: params.dataInicio || undefined,
+        dataFim: params.dataFim || undefined,
+        chuva: params.chuva,
+        bairro: params.bairro || undefined,
+        tipoDenuncia: params.tipoDenuncia || undefined,
+        limiarAlertaMm: 20,
+      })
+      .then((res) => {
+        if (reqId !== requestIdRef.current) return;
 
-    if (reqId !== requestIdRef.current) return;
+        if (res.success && res.data) {
+          const { meta } = res.data;
+          setDados(res.data);
+          setErro(null);
+          setBairrosConhecidos((prev) => juntar(prev, meta.bairrosDisponiveis));
+          setTiposConhecidos((prev) => juntar(prev, meta.tiposDisponiveis));
+        } else {
+          setErro(res.error || 'Erro ao carregar dados de inteligência climática.');
+        }
 
-    if (res.success && res.data) {
-      setDados(res.data);
-
-      if (res.data.meta.bairrosDisponiveis?.length) {
-        setBairrosConhecidos((prev) =>
-          Array.from(new Set([...prev, ...res.data!.meta.bairrosDisponiveis])).sort((a, b) =>
-            a.localeCompare(b, 'pt-BR')
-          )
-        );
-      }
-      if (res.data.meta.tiposDisponiveis?.length) {
-        setTiposConhecidos((prev) =>
-          Array.from(new Set([...prev, ...res.data!.meta.tiposDisponiveis])).sort((a, b) =>
-            a.localeCompare(b, 'pt-BR')
-          )
-        );
-      }
-    } else {
-      setErro(res.error || 'Erro ao carregar dados de inteligência climática.');
-    }
-
-    setCarregando(false);
-    setAtualizando(false);
+        setCarregando(false);
+        setAtualizando(false);
+      });
   }, []);
 
   useEffect(() => {
-    void buscarCorrelacao(filtros, dados !== null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filtros]);
+    void buscarCorrelacao(filtros);
+  }, [buscarCorrelacao, filtros]);
+
+  const sinalizarBusca = (modoAtualizacao: boolean) => {
+    if (modoAtualizacao) setAtualizando(true);
+    else setCarregando(true);
+    setErro(null);
+  };
+
+  const recarregar = (modoAtualizacao: boolean) => {
+    sinalizarBusca(modoAtualizacao);
+    void buscarCorrelacao(filtros);
+  };
+
+  const alterarFiltros = (proximo: FiltrosClima | ((prev: FiltrosClima) => FiltrosClima)) => {
+    sinalizarBusca(dados !== null);
+    setFiltros(proximo);
+  };
 
   const temFiltrosAtivos = useMemo(
     () =>
@@ -113,7 +118,9 @@ export function InteligenciaClimatica() {
     [dados?.topBairrosEmChuva]
   );
 
-  const limparFiltros = () => setFiltros(FILTROS_INICIAIS);
+  const limparFiltros = () => {
+    if (filtros !== FILTROS_INICIAIS) alterarFiltros(FILTROS_INICIAIS);
+  };
   const handleAdicionarInteracao = (item: InteracaoAssistente) =>
     setHistoricoAssistente((prev) => [item, ...prev]);
   const handleLimparHistorico = () => setHistoricoAssistente([]);
@@ -137,14 +144,14 @@ export function InteligenciaClimatica() {
         <>
           <FiltrosClimaticos
             filtros={filtros}
-            onChangeFiltros={setFiltros}
+            onChangeFiltros={alterarFiltros}
             bairrosDisponiveis={bairrosConhecidos}
             tiposDisponiveis={tiposConhecidos}
             limiarAlerta={limiarAlerta}
             carregando={carregando}
             atualizando={atualizando}
             temFiltrosAtivos={temFiltrosAtivos}
-            onAtualizar={() => void buscarCorrelacao(filtros, true)}
+            onAtualizar={() => recarregar(true)}
             onLimparFiltros={limparFiltros}
           />
 
@@ -153,12 +160,12 @@ export function InteligenciaClimatica() {
           ) : erro ? (
             <EstadoErroClimatico
               erro={erro}
-              onTentarNovamente={() => void buscarCorrelacao(filtros, false)}
+              onTentarNovamente={() => recarregar(false)}
             />
           ) : !dados || dados.empty ? (
             <EstadoVazioClimatico
               temFiltrosAtivos={temFiltrosAtivos}
-              onRecarregar={() => void buscarCorrelacao(filtros, false)}
+              onRecarregar={() => recarregar(false)}
               onLimparFiltros={limparFiltros}
             />
           ) : (

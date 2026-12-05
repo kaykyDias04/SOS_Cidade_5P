@@ -15,23 +15,22 @@ import { notificacoesAPI, type Notificacao } from "@/src/lib/api";
 export function NotificationsBell() {
   const [notificacoes, setNotificacoes] = React.useState<Notificacao[]>([]);
   const [unreadCount, setUnreadCount] = React.useState(0);
-  const [loading, setLoading] = React.useState(false);
+  const [loading, setLoading] = React.useState(true);
 
-  const carregarNotificacoes = React.useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await notificacoesAPI.list();
-      if (res.success && res.data) {
-        setNotificacoes(res.data.data || []);
-        setUnreadCount(res.data.unreadCount || 0);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const carregarNotificacoes = React.useCallback(
+    () =>
+      notificacoesAPI.list().then((res) => {
+        if (res.success && res.data) {
+          setNotificacoes(res.data.data || []);
+          setUnreadCount(res.data.unreadCount || 0);
+        }
+        setLoading(false);
+      }),
+    []
+  );
 
   React.useEffect(() => {
-    carregarNotificacoes();
+    void carregarNotificacoes();
   }, [carregarNotificacoes]);
 
   const handleMarcarLida = async (id: number) => {
@@ -56,7 +55,8 @@ export function NotificationsBell() {
     <DropdownMenu
       onOpenChange={(open) => {
         if (open) {
-          carregarNotificacoes();
+          setLoading(true);
+          void carregarNotificacoes();
         }
       }}
     >

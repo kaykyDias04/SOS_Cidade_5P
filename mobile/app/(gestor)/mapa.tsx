@@ -14,57 +14,19 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useDenunciasStore } from '@/store/useDenunciasStore';
 import { Denuncia } from '@/lib/api';
-
-const BAIRRO_COORDS: Record<string, { latitude: number; longitude: number }> = {
-  'Boa Viagem': { latitude: -8.1192, longitude: -34.9011 },
-  'Recife Antigo': { latitude: -8.0628, longitude: -34.8711 },
-  'Casa Amarela': { latitude: -8.0242, longitude: -34.9202 },
-  'Aflitos': { latitude: -8.0492, longitude: -34.9002 },
-  'Graças': { latitude: -8.0532, longitude: -34.9042 },
-  'Espinheiro': { latitude: -8.0452, longitude: -34.9022 },
-  'Torre': { latitude: -8.0782, longitude: -34.9102 },
-  'Boa Vista': { latitude: -8.0648, longitude: -34.8831 },
-  'Água Fria': { latitude: -7.9972, longitude: -34.9202 },
-  'Várzea': { latitude: -8.0552, longitude: -34.9502 },
-};
-
-const DEFAULT_COORDS = { latitude: -8.0578, longitude: -34.9029 };
-
-const TIPO_COLORS: Record<string, string> = {
-  'Foco de Dengue': '#EF4444',
-  'Iluminação Pública': '#F59E0B',
-  "Falta D'água": '#3B82F6',
-  'Alagamento': '#6366F1',
-  'Descarte Irregular de Lixo': '#10B981',
-  'Buraco na Via': '#92400E',
-  'Outro': '#6b7280',
-};
-
-
-const SITUACAO_CONFIG: Record<string, { label: string; color: string }> = {
-  'Em Andamento': { label: 'Em Andamento', color: '#3B82F6' },
-  'Resolvido': { label: 'Resolvido', color: '#10B981' },
-};
-
-function getCoords(bairro: string) {
-  const key = Object.keys(BAIRRO_COORDS).find((b) =>
-    bairro?.toLowerCase().includes(b.toLowerCase())
-  );
-  if (key) return BAIRRO_COORDS[key];
-  return {
-    latitude: DEFAULT_COORDS.latitude + (Math.random() - 0.5) * 0.06,
-    longitude: DEFAULT_COORDS.longitude + (Math.random() - 0.5) * 0.06,
-  };
-}
-
+import { CENTRO_RECIFE, coordenadasDaDenuncia } from '@/lib/geo';
+import { configSituacao } from '@/lib/status';
+import { infoTipo, tipoCanonico } from '@/lib/tipos';
+import { formatarData } from '@/lib/datas';
 
 function WebMapFallback({ denuncias, onSelect }: { denuncias: Denuncia[]; onSelect: (d: Denuncia) => void }) {
 
-  const byBairro: Record<string, Denuncia[]> = {};
+  const byBairro = new Map<string, Denuncia[]>();
   denuncias.forEach((d) => {
     const b = d.bairroOcorrencia || 'Sem bairro';
-    if (!byBairro[b]) byBairro[b] = [];
-    byBairro[b].push(d);
+    const grupo = byBairro.get(b);
+    if (grupo) grupo.push(d);
+    else byBairro.set(b, [d]);
   });
 
   return (
@@ -74,7 +36,7 @@ function WebMapFallback({ denuncias, onSelect }: { denuncias: Denuncia[]; onSele
         <Text style={webStyles.noticeText}>lista de ocorrências por bairro.</Text>
       </View>
 
-      {Object.entries(byBairro).map(([bairro, items]) => (
+      {[...byBairro.entries()].map(([bairro, items]) => (
         <View key={bairro} style={webStyles.bairroBlock}>
           <View style={webStyles.bairroHeader}>
             <Ionicons name="location" size={16} color="#6498c9" />
@@ -84,8 +46,8 @@ function WebMapFallback({ denuncias, onSelect }: { denuncias: Denuncia[]; onSele
             </View>
           </View>
           {items.map((d) => {
-            const color = TIPO_COLORS[d.tipoDenuncia] || '#6b7280';
-            const sit = SITUACAO_CONFIG[d.situacao] || { label: d.situacao, color: '#6b7280' };
+            const color = infoTipo(d.tipoDenuncia).cor;
+            const sit = configSituacao(d.situacao);
             return (
               <TouchableOpacity
                 key={d.id}
@@ -98,8 +60,8 @@ function WebMapFallback({ denuncias, onSelect }: { denuncias: Denuncia[]; onSele
                   <Text style={webStyles.cardTipo}>{d.tipoDenuncia}</Text>
                   <Text style={webStyles.cardDesc} numberOfLines={1}>{d.descricaoOcorrencia}</Text>
                   <View style={webStyles.cardMeta}>
-                    <View style={[webStyles.sitBadge, { backgroundColor: sit.color + '22' }]}>
-                      <Text style={[webStyles.sitText, { color: sit.color }]}>{sit.label}</Text>
+                    <View style={[webStyles.sitBadge, { backgroundColor: sit.bg }]}>
+                      <Text style={[webStyles.sitText, { color: sit.text }]}>{sit.label}</Text>
                     </View>
                     <Text style={webStyles.protoText}>#{d.protocolo}</Text>
                   </View>
@@ -115,7 +77,7 @@ function WebMapFallback({ denuncias, onSelect }: { denuncias: Denuncia[]; onSele
 
 
 export default function MapaScreen() {
-  const { denuncias, loading, fetchDenuncias } = useDenunciasStore();
+  const { denuncias, loading, error, fetchDenuncias } = useDenunciasStore();
   const [selectedDenuncia, setSelectedDenuncia] = useState<Denuncia | null>(null);
   const [showDetail, setShowDetail] = useState(false);
   const [filtroTipo, setFiltroTipo] = useState<string | null>(null);
@@ -148,11 +110,12 @@ export default function MapaScreen() {
 
   useEffect(() => { fetchDenuncias(); }, []);
 
+  // Rótulos antigos e atuais do mesmo tipo aparecem juntos.
   const filtered = filtroTipo
-    ? denuncias.filter((d) => d.tipoDenuncia === filtroTipo)
+    ? denuncias.filter((d) => tipoCanonico(d.tipoDenuncia) === filtroTipo)
     : denuncias;
 
-  const tipos = [...new Set(denuncias.map((d) => d.tipoDenuncia))];
+  const tipos = [...new Set(denuncias.map((d) => tipoCanonico(d.tipoDenuncia)))];
 
   const handleSelect = (d: Denuncia) => { setSelectedDenuncia(d); setShowDetail(true); };
 
@@ -161,9 +124,10 @@ export default function MapaScreen() {
 
 
       <View style={styles.header}>
-        <View>
+        <View style={{ flex: 1 }}>
           <Text style={styles.headerTitle}>Mapa de Ocorrências</Text>
-          <Text style={styles.headerSub}>{filtered.length} ocorrências</Text>
+          <Text style={styles.headerSub}>{filtered.length} ocorrências • posição aproximada pelo bairro</Text>
+          {!!error && <Text style={styles.erroCarga}>{error}</Text>}
         </View>
         <TouchableOpacity
           style={styles.filtroBtn}
@@ -177,42 +141,42 @@ export default function MapaScreen() {
 
       {filtroTipo && (
         <View style={styles.filtroAtivo}>
-          <View style={[styles.filtroChip, { backgroundColor: (TIPO_COLORS[filtroTipo] || '#6498c9') + '22', borderColor: TIPO_COLORS[filtroTipo] || '#6498c9' }]}>
-            <Text style={[styles.filtroChipText, { color: TIPO_COLORS[filtroTipo] || '#6498c9' }]}>{filtroTipo}</Text>
+          <View style={[styles.filtroChip, { backgroundColor: infoTipo(filtroTipo).cor + '22', borderColor: infoTipo(filtroTipo).cor }]}>
+            <Text style={[styles.filtroChipText, { color: infoTipo(filtroTipo).cor }]}>{filtroTipo}</Text>
             <TouchableOpacity onPress={() => setFiltroTipo(null)} accessibilityLabel="Remover filtro">
-              <Ionicons name="close-circle" size={16} color={TIPO_COLORS[filtroTipo] || '#6498c9'} />
+              <Ionicons name="close-circle" size={16} color={infoTipo(filtroTipo).cor} />
             </TouchableOpacity>
           </View>
         </View>
       )}
 
 
-      {loading ? (
+      {loading && denuncias.length === 0 ? (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color="#6498c9" />
           <Text style={styles.loadingText}>Carregando ocorrências...</Text>
         </View>
-      ) : !mapReady || !MapComponents ? (
+      ) : Platform.OS === 'web' || (mapReady && !MapComponents) ? (
+        <WebMapFallback denuncias={filtered} onSelect={handleSelect} />
+      ) : !MapComponents ? (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color="#6498c9" />
           <Text style={styles.loadingText}>Carregando mapa...</Text>
         </View>
-      ) : Platform.OS === 'web' ? (
-        <WebMapFallback denuncias={filtered} onSelect={handleSelect} />
       ) : (
         <>
           <MapComponents.MapView
             style={styles.map}
             initialRegion={{
-              latitude: DEFAULT_COORDS.latitude,
-              longitude: DEFAULT_COORDS.longitude,
+              latitude: CENTRO_RECIFE.latitude,
+              longitude: CENTRO_RECIFE.longitude,
               latitudeDelta: 0.1,
               longitudeDelta: 0.1,
             }}
           >
             {filtered.map((d) => {
-              const coords = getCoords(d.bairroOcorrencia);
-              const color = TIPO_COLORS[d.tipoDenuncia] || '#6498c9';
+              const coords = coordenadasDaDenuncia(d.bairroOcorrencia, d.id);
+              const color = infoTipo(d.tipoDenuncia).cor;
               return (
                 <MapComponents.Marker
                   key={d.id}
@@ -235,10 +199,10 @@ export default function MapaScreen() {
 
           <View style={styles.legend}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
-              {Object.entries(TIPO_COLORS).map(([tipo, color]) => (
+              {tipos.map((tipo) => (
                 <View key={tipo} style={styles.legendItem}>
-                  <View style={[styles.legendDot, { backgroundColor: color }]} />
-                  <Text style={styles.legendText}>{tipo.split(' ').slice(0, 2).join(' ')}</Text>
+                  <View style={[styles.legendDot, { backgroundColor: infoTipo(tipo).cor }]} />
+                  <Text style={styles.legendText}>{tipo}</Text>
                 </View>
               ))}
             </ScrollView>
@@ -259,16 +223,16 @@ export default function MapaScreen() {
               <View style={styles.sheetHandle} />
 
               <View style={styles.sheetHeader}>
-                <View style={[styles.tipoIndicator, { backgroundColor: (TIPO_COLORS[selectedDenuncia.tipoDenuncia] || '#6498c9') + '22' }]}>
-                  <Text style={styles.tipoEmoji}>{selectedDenuncia.tipoDenuncia.includes('Dengue') ? '🦟' : '📍'}</Text>
+                <View style={[styles.tipoIndicator, { backgroundColor: infoTipo(selectedDenuncia.tipoDenuncia).cor + '22' }]}>
+                  <Text style={styles.tipoEmoji}>{infoTipo(selectedDenuncia.tipoDenuncia).emoji}</Text>
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.sheetTipo}>{selectedDenuncia.tipoDenuncia}</Text>
                   <Text style={styles.sheetBairro}>{selectedDenuncia.bairroOcorrencia}</Text>
                 </View>
-                <View style={[styles.situacaoBadge, { backgroundColor: (SITUACAO_CONFIG[selectedDenuncia.situacao]?.color || '#6b7280') + '22' }]}>
-                  <Text style={[styles.situacaoText, { color: SITUACAO_CONFIG[selectedDenuncia.situacao]?.color || '#6b7280' }]}>
-                    {SITUACAO_CONFIG[selectedDenuncia.situacao]?.label || selectedDenuncia.situacao}
+                <View style={[styles.situacaoBadge, { backgroundColor: configSituacao(selectedDenuncia.situacao).bg }]}>
+                  <Text style={[styles.situacaoText, { color: configSituacao(selectedDenuncia.situacao).text }]}>
+                    {configSituacao(selectedDenuncia.situacao).label}
                   </Text>
                 </View>
               </View>
@@ -282,7 +246,7 @@ export default function MapaScreen() {
                 </View>
                 <View style={styles.metaItem}>
                   <Ionicons name="calendar-outline" size={14} color="#9ca3af" />
-                  <Text style={styles.metaText}>{new Date(selectedDenuncia.dataOcorrencia).toLocaleDateString('pt-BR')}</Text>
+                  <Text style={styles.metaText}>{formatarData(selectedDenuncia.dataOcorrencia)}</Text>
                 </View>
               </View>
 
@@ -310,6 +274,7 @@ export default function MapaScreen() {
               <Text style={[styles.filtroOptionText, !filtroTipo && styles.filtroOptionTextActive]}>Todos os tipos</Text>
               {!filtroTipo && <Ionicons name="checkmark" size={18} color="#6498c9" />}
             </TouchableOpacity>
+            <ScrollView style={{ maxHeight: 360 }}>
             {tipos.map((tipo) => (
               <TouchableOpacity
                 key={tipo}
@@ -317,11 +282,12 @@ export default function MapaScreen() {
                 onPress={() => { setFiltroTipo(tipo); setShowFiltros(false); }}
                 accessibilityLabel={tipo}
               >
-                <View style={[styles.typeDot, { backgroundColor: TIPO_COLORS[tipo] || '#6498c9' }]} />
+                <View style={[styles.typeDot, { backgroundColor: infoTipo(tipo).cor }]} />
                 <Text style={[styles.filtroOptionText, filtroTipo === tipo && styles.filtroOptionTextActive]}>{tipo}</Text>
                 {filtroTipo === tipo && <Ionicons name="checkmark" size={18} color="#6498c9" />}
               </TouchableOpacity>
             ))}
+            </ScrollView>
           </View>
         </TouchableOpacity>
       </Modal>
@@ -338,6 +304,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: { fontSize: 20, fontWeight: '800', color: '#1e3a5f' },
   headerSub: { fontSize: 13, color: '#9ca3af', marginTop: 2 },
+  erroCarga: { fontSize: 12, color: '#B91C1C', marginTop: 2 },
   filtroBtn: {
     width: 40, height: 40, borderRadius: 20, backgroundColor: '#6498c9',
     alignItems: 'center', justifyContent: 'center',

@@ -10,12 +10,16 @@ on:
 
 permissions:
   contents: read
-  issues: write # abrir issue automática quando a regressão falha
 
 jobs:
   regressao-completa:
     name: regressao-completa
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read # taxa de sucesso das execuções no relatório de qualidade
+    outputs:
+      artefato-url: ${{ steps.artefato.outputs.artifact-url }}
 
     services:
       postgres:
@@ -37,7 +41,7 @@ jobs:
       NEXT_PUBLIC_API_URL: http://localhost:8000
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/subir-stack
 
@@ -74,7 +78,7 @@ jobs:
 
       - name: Salvar quarentena e revisão separadamente
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gestao-quarentena
           path: relatorios/
@@ -85,7 +89,7 @@ jobs:
       - name: Salvar resultados dos testes
         id: artefato
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: resultados-testes
           path: |
@@ -99,7 +103,7 @@ jobs:
       # Sobe artefato dedicado com relatórios de cobertura (HTML e LCOV)
       - name: Salvar relatório de cobertura
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: relatorio-cobertura
           path: |
@@ -114,9 +118,26 @@ jobs:
         with:
           pasta-xml: resultados
 
-      # Falha de madrugada ninguém vê: abre issue (ou comenta na que já está aberta).
+  # Falha de madrugada ninguém vê: abre issue (ou comenta na que já está aberta).
+  # Job separado: a permissão de escrita não fica no job que executa a suíte.
+  abrir-issue-falha:
+    name: abrir-issue-falha
+    needs: regressao-completa
+    if: ${{ failure() }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # O artefato foi montado a partir da raiz do repositório (contém resultados/).
+      - name: Baixar resultados dos testes
+        continue-on-error: true # a falha pode ter ocorrido antes de existir artefato
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: resultados-testes
+          path: .
       - name: Abrir issue de falha
-        if: ${{ failure() }}
         uses: ./.github/actions/abrir-issue-falha
         with:
-          artefato-url: ${{ steps.artefato.outputs.artifact-url }}
+          artefato-url: ${{ needs.regressao-completa.outputs.artefato-url }}

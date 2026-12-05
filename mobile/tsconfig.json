@@ -2,6 +2,8 @@
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
     "strict": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
     "paths": {
       "@/*": [
         "./src/*"
@@ -12,9 +14,7 @@
     }
   },
   "exclude": [
-    "node_modules",
-    "mobile",
-    "src/navigation/AppNavigator.tsx"
+    "node_modules"
   ],
   "include": [
     "**/*.ts",
@@ -25,4 +25,3 @@
     ".expo/types/**/*.ts"
   ]
 }
-

@@ -131,6 +131,9 @@ class Load:
 
             # Upgrade defensivo caso a tabela já existisse de cargas antigas (df.to_sql)
             conn.execute(
+                text(f'ALTER TABLE "{tabela}" ADD COLUMN IF NOT EXISTS data_extracao TIMESTAMPTZ')
+            )
+            conn.execute(
                 text(
                     f"""
                     UPDATE "{tabela}"
@@ -349,18 +352,20 @@ class Load:
                     )
                     total_recorte_confirmado += qtd
 
+                # Levantar a exceção ainda dentro da transação desfaz o lote inteiro.
+                if total_recorte_confirmado != len(registros):
+                    raise ValueError(
+                        f"Divergência na carga do NeonDB: lote tinha {len(registros)} linhas, "
+                        f"mas apenas {total_recorte_confirmado} foram confirmadas no recorte da tabela "
+                        f"'{tabela}'. Nenhuma alteração foi gravada."
+                    )
+
                 total_acumulado = int(
                     conn.execute(text(f'SELECT COUNT(*) FROM "{tabela}"')).scalar_one()
                 )
         finally:
             if created_engine:
                 engine.dispose()
-
-        if total_recorte_confirmado != len(registros):
-            raise ValueError(
-                f"Divergência na carga do NeonDB: lote tinha {len(registros)} linhas, "
-                f"mas apenas {total_recorte_confirmado} foram confirmadas no recorte da tabela '{tabela}'."
-            )
 
         print(
             f"UPSERT concluído na tabela '{tabela}' do NeonDB! "

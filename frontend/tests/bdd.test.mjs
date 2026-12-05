@@ -11,6 +11,7 @@ describe('Login como Denunciante', () => {
     const errors = validateLoginForm(credentials);
     // Then
     assert.equal(errors.length, 0);
+    assert.equal(validateLoginForm({ email: 'levi', password: '123' }).length, 2);
   });
 });
 
@@ -23,5 +24,9 @@ describe('Formulário de nova denúncia com campos vazios', () => {
     const errors = validateDenunciaForm(form);
     // Then
     assert.equal(errors.length, 4);
+    assert.deepEqual(
+      validateDenunciaForm({ tipoDenuncia: 'Outro', bairro: 'Pina', descricao: 'Descrição com mais de vinte caracteres', consentimento: true }),
+      [],
+    );
   });
 });

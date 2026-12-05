@@ -13,6 +13,8 @@ import { usePathname } from "next/navigation";
 import { useMemo } from "react";
 import { useDenuncias } from "@/src/hooks/useDenuncias";
 import { useAuthStore } from "@/src/store/useAuthStore";
+import { chaveData } from "@/src/lib/datas.mjs";
+import { isFinalizada, isTipoCritico } from "@/src/lib/denuncia.mjs";
 import { CloudRain, FileText, LayoutDashboard, MapPin, Users } from "lucide-react";
 
 const items = [
@@ -23,23 +25,19 @@ const items = [
   { title: "Gestores", url: "/gestores", icon: Users },
 ];
 
-const parseDate = (dateString: string) => {
-  const [day, month, year] = dateString.split('/');
-  return new Date(`${year}-${month}-${day}`);
-};
-
 export function AppSidebarGestor() {
   const pathname = usePathname();
-  const { logout, user } = useAuthStore();
-  const { denuncias, loading } = useDenuncias(1, 100);
+  const { user } = useAuthStore();
+  const { denuncias, loading, error } = useDenuncias("todas");
 
-  const casosPrioritarios = useMemo(() => {
-    const tiposPrioritarios = ["Animal de Grande Porte Solto", "Foco de Dengue / Água Parada", "Vazamento de Água Potável", "Buraco na Via"];
-    return (denuncias || [])
-      .filter((d) => tiposPrioritarios.includes(d.tipoDenuncia) && d.situacao !== "Finalizada")
-      .sort((a, b) => parseDate(b.dataOcorrencia).getTime() - parseDate(a.dataOcorrencia).getTime())
-      .slice(0, 2);
-  }, [denuncias]);
+  const casosPrioritarios = useMemo(
+    () =>
+      denuncias
+        .filter((d) => isTipoCritico(d.tipoDenuncia) && !isFinalizada(d.situacao))
+        .sort((a, b) => chaveData(b.dataOcorrencia).localeCompare(chaveData(a.dataOcorrencia)))
+        .slice(0, 2),
+    [denuncias]
+  );
 
   return (
     <Sidebar className="bg-stone-100 p-6 flex flex-col">
@@ -103,7 +101,9 @@ export function AppSidebarGestor() {
                 </div>
               ))
             ) : (
-              <p className="text-center text-xs text-stone-500 py-2">Sem ocorrências prioritárias</p>
+              <p className="text-center text-xs text-stone-500 py-2">
+                {error ? "Não foi possível carregar" : "Sem ocorrências prioritárias"}
+              </p>
             )}
           </div>
         </div>

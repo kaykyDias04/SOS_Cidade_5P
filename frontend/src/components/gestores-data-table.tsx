@@ -30,11 +30,13 @@ import { User, usersAPI } from "@/src/lib/api";
 import { CriarGestorModal } from "./criar-gestor-modal";
 import { ConfirmationModal } from "./confimation-form-dialog";
 import { toast } from "sonner";
+import { useAuthStore } from "@/src/store/useAuthStore";
 import { Badge } from "@/src/components/ui/badge";
 
 const ActionCell = ({ row, onDeleteSuccess }: { row: Row<User>; onDeleteSuccess: () => void }) => {
   const [isDeleting, setIsDeleting] = React.useState(false);
   const [isModalOpen, setIsModalOpen] = React.useState(false);
+  const ehVoce = useAuthStore((state) => state.user?.id === row.original.id);
 
   const handleDelete = async () => {
     setIsDeleting(true);
@@ -46,7 +48,7 @@ const ActionCell = ({ row, onDeleteSuccess }: { row: Row<User>; onDeleteSuccess:
       } else {
         toast.error(response.error || "Não foi possível remover o gestor selecionado.");
       }
-    } catch (error) {
+    } catch {
       toast.error("Ocorreu uma falha ao tentar excluir o gestor. Tente novamente.");
     } finally {
       setIsDeleting(false);
@@ -61,8 +63,11 @@ const ActionCell = ({ row, onDeleteSuccess }: { row: Row<User>; onDeleteSuccess:
         size="icon"
         className="text-red-500 hover:text-red-700 hover:bg-red-50 cursor-pointer"
         onClick={() => setIsModalOpen(true)}
+        disabled={ehVoce}
+        aria-label={ehVoce ? "Você não pode excluir a própria conta" : `Excluir gestor ${row.original.name}`}
+        title={ehVoce ? "Você não pode excluir a própria conta" : "Excluir gestor"}
       >
-        <Trash2 className="w-4 h-4" />
+        <Trash2 className="w-4 h-4" aria-hidden="true" />
       </Button>
 
       <ConfirmationModal

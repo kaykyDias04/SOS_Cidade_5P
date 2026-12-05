@@ -17,7 +17,7 @@ from banco import BancoComLimite  # noqa: E402
 
 # 1) Credenciais e políticas centralizadas via ETL/config.py (.env raiz -> ETL/.env -> MCP/.env)
 banco = BancoComLimite(
-    database_url=config.NEON_PSYCOPG2_URL,
+    database_url=config.MCP_DATABASE_URL,
     limite=config.MCP_RESULT_LIMIT,
     tabelas_permitidas=config.MCP_ALLOWED_RELATIONS,
 )

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import re
 import sys
 from pathlib import Path
@@ -15,6 +16,7 @@ if str(ROOT_DIR) not in sys.path:
 from ETL import config  # noqa: E402
 
 _IDENTIFICADOR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_COLUNAS_NUMERICAS = ("temp_max_c", "temp_min_c", "temp_media_c", "precipitacao_mm", "vento_max_kmh")
 
 st.set_page_config(
     page_title="Dashboard Climático — S.O.S Cidade",
@@ -33,6 +35,11 @@ def _formatar_data_extracao(serie: pd.Series) -> str | None:
         mais_recente = convertido.max()
         return mais_recente.strftime("%Y-%m-%d %H:%M:%S UTC")
     return str(validos.iloc[-1])
+
+
+def precipitacao_total(serie: pd.Series) -> float:
+    """Soma da precipitação; sem nenhum valor medido o resultado é NaN, nunca 0 mm."""
+    return pd.to_numeric(serie, errors="coerce").sum(min_count=1)
 
 
 @st.cache_data(ttl=120)
@@ -54,6 +61,10 @@ def carregar_dados_neon() -> pd.DataFrame:
         engine.dispose()
 
     if not df.empty:
+        # Colunas inteiramente nulas chegam como `object` e quebrariam as comparações.
+        for coluna in _COLUNAS_NUMERICAS:
+            if coluna in df.columns:
+                df[coluna] = pd.to_numeric(df[coluna], errors="coerce")
         df["data"] = pd.to_datetime(df["data"])
         if "cidade" not in df.columns:
             df["cidade"] = config.ETL_CIDADE
@@ -74,10 +85,10 @@ def main() -> None:
 
     try:
         df = carregar_dados_neon()
-    except Exception as exc:
-        st.error(
-            f"Não foi possível carregar a tabela `{config.NEON_TABLE}` do NeonDB: {exc}"
-        )
+    except Exception:
+        # O detalhe pode conter host, usuário ou SQL: fica só no log do servidor.
+        logging.getLogger(__name__).exception("Falha ao carregar dados do NeonDB.")
+        st.error(f"Não foi possível carregar a tabela `{config.NEON_TABLE}` do NeonDB.")
         st.info(
             "Verifique se `NEON_DATABASE_URL` está configurada no `.env` da raiz (ou `ETL/.env`) "
             "e se a pipeline (`python ETL/flow_prefect.py`) já foi executada."
@@ -195,7 +206,7 @@ def main() -> None:
 
     temp_media_periodo = df_filtrado["temp_media_c"].mean()
     temp_max_periodo = df_filtrado["temp_max_c"].max()
-    precip_total = df_filtrado["precipitacao_mm"].sum()
+    precip_total = precipitacao_total(df_filtrado["precipitacao_mm"])
     dias_com_chuva = int((df_filtrado["precipitacao_mm"] > 0).sum())
     vento_max = df_filtrado["vento_max_kmh"].max()
 
@@ -217,7 +228,7 @@ def main() -> None:
     col3.metric(
         label="Precipitação Acumulada",
         value=f"{precip_total:.1f} mm" if pd.notna(precip_total) else "N/D",
-        delta=f"{dias_com_chuva} dia(s) com chuva",
+        delta=f"{dias_com_chuva} dia(s) com chuva" if pd.notna(precip_total) else None,
         delta_color="off",
     )
     col4.metric(

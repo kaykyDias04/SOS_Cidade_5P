@@ -13,6 +13,12 @@ import {
 } from "@/src/components/ui/dialog";
 import { type Denuncia } from "@/src/lib/api";
 import { ImageIcon } from "lucide-react";
+import { FotosDenuncia } from "./fotos-denuncia";
+import { agruparPorBairro, chaveBairro, criarGeocodificador } from "@/src/lib/bairros.mjs";
+import { formatarDataBr } from "@/src/lib/datas.mjs";
+import { normalizarSituacao } from "@/src/lib/denuncia.mjs";
+import { determineNomeDenunciante } from "@/src/lib/validation.mjs";
+import { classeBadgeSituacao, classeBadgeTipo } from "@/src/lib/estilos-denuncia";
 
 const BAIRRO_COORDS: Record<string, [number, number]> = {
   "Afogados": [-8.0768, -34.9076],
@@ -103,60 +109,41 @@ const BAIRRO_COORDS: Record<string, [number, number]> = {
   "Zumbi": [-8.0519, -34.9158]
 }
 
-const NORMALIZED_BAIRRO_COORDS = Object.fromEntries(
-  Object.entries(BAIRRO_COORDS).map(([k, v]) => [k.toLowerCase(), v])
+// Map, e não objeto: o nome do bairro é texto livre ("constructor", "__proto__").
+const COORDENADAS_FIXAS = new Map(
+  Object.entries(BAIRRO_COORDS).map(([nome, coords]) => [chaveBairro(nome), coords])
 );
+
+const geocodificador = criarGeocodificador();
+
+/** Espera entre consultas (política do Nominatim: 1 por segundo). */
+function esperar(ms: number, signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    const fim = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(fim, ms);
+    signal.addEventListener("abort", fim, { once: true });
+  });
+}
 
 const RECIFE_CENTER: [number, number] = [-8.0476, -34.8770];
 
-const tipoDenunciaConfig: Record<string, string> = {
-  "alagamento / esgoto": "text-cyan-700 bg-cyan-50 border-cyan-300",
-  "assalto / violencia": "text-red-700 bg-red-50 border-red-300",
-  "buraco na via": "text-orange-700 bg-orange-50 border-orange-300",
-  "descarte irregular de lixo": "text-green-700 bg-green-50 border-green-300",
-  "iluminacao publica": "text-yellow-700 bg-yellow-50 border-yellow-300",
-  "iluminação pública": "text-yellow-700 bg-yellow-50 border-yellow-300",
-  "outro": "text-gray-600 bg-gray-50 border-gray-300",
-  "problema de transito": "text-blue-700 bg-blue-50 border-blue-300",
-  "problema de trânsito": "text-blue-700 bg-blue-50 border-blue-300",
-  "vandalismo": "text-purple-700 bg-purple-50 border-purple-300",
-};
-
-const situacaoConfig: Record<string, string> = {
-  "em andamento": "text-orange-700 bg-orange-50 border-orange-300",
-  "finalizada": "text-green-700 bg-green-50 border-green-300",
-};
-
-function getBadgeStyle(tipo: string) {
-  const norm = tipo.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  return (
-    tipoDenunciaConfig[tipo.toLowerCase()] ||
-    tipoDenunciaConfig[norm] ||
-    tipoDenunciaConfig["outro"]
-  );
-}
-
 interface BairroGroup {
+  chave: string;
   bairro: string;
   coords: [number, number];
   denuncias: Denuncia[];
 }
 
-async function geocodeBairro(bairro: string): Promise<[number, number] | null> {
-  try {
-    const query = encodeURIComponent(`${bairro}, Recife, Pernambuco, Brazil`);
-    const res = await fetch(
-      `https://nominatim.openstreetmap.org/search?format=json&q=${query}&limit=1`,
-      { headers: { "User-Agent": "SOSCidade/1.0" } }
-    );
-    const data = await res.json();
-    if (data.length > 0) {
-      return [parseFloat(data[0].lat), parseFloat(data[0].lon)];
-    }
-  } catch (e) {
-    console.warn(`Geocoding failed for bairro: ${bairro}`, e);
-  }
-  return null;
+function criarDica(bairro: string, total: number) {
+  // Montado por DOM: o nome do bairro nunca é interpretado como HTML.
+  const conteudo = document.createElement("div");
+  const titulo = document.createElement("strong");
+  titulo.textContent = bairro;
+  conteudo.append(titulo, document.createElement("br"), `${total} ocorrência${total > 1 ? "s" : ""}`);
+  return conteudo;
 }
 
 function createClusterIcon(count: number) {
@@ -190,79 +177,43 @@ function createClusterIcon(count: number) {
 }
 
 function DenunciaCard({ d }: { d: Denuncia }) {
-  const sitStyle =
-    situacaoConfig[d.situacao.toLowerCase()] ||
-    "text-gray-600 bg-gray-50 border-gray-300";
-
-  const [selectedImage, setSelectedImage] = useState<string | null>(null);
-
-  const imagensList: string[] = (() => {
-    if (!d.imagens) return [];
-    if (Array.isArray(d.imagens)) return d.imagens;
-    try { return JSON.parse(d.imagens as unknown as string); } catch { return []; }
-  })();
+  const [mostrarFotos, setMostrarFotos] = useState(false);
 
   return (
     <div className="border rounded-lg p-4 space-y-2 hover:bg-muted/30 transition-colors">
       <div className="flex items-center justify-between gap-2">
-        <Badge
-          className={`px-2.5 py-0.5 text-xs font-medium border rounded-full ${getBadgeStyle(d.tipoDenuncia)}`}
-        >
+        <Badge className={`px-2.5 py-0.5 text-xs font-medium border rounded-full ${classeBadgeTipo(d.tipoDenuncia)}`}>
           {d.tipoDenuncia}
         </Badge>
-        <Badge
-          className={`px-2.5 py-0.5 text-xs font-medium border rounded-full ${sitStyle}`}
-        >
-          {d.situacao}
+        <Badge className={`px-2.5 py-0.5 text-xs font-medium border rounded-full ${classeBadgeSituacao(d.situacao)}`}>
+          {normalizarSituacao(d.situacao)}
         </Badge>
       </div>
       <p className="text-sm text-muted-foreground break-all">
         {d.descricaoOcorrencia}
       </p>
 
-      {imagensList.length > 0 && (
-        <div className="space-y-2 border-t pt-3 mt-3">
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-1.5">
-            <ImageIcon className="h-3.5 w-3.5" />
-            Fotos
-          </p>
-          {selectedImage ? (
-            <div className="relative">
-              <img
-                src={selectedImage}
-                alt="Foto ampliada"
-                className="w-full max-h-48 object-contain rounded-lg border border-stone-200 bg-stone-50"
-              />
-              <button
-                onClick={() => setSelectedImage(null)}
-                className="absolute top-2 right-2 bg-black/60 text-white text-xs px-2 py-1 rounded hover:bg-black/80"
-              >
-                Voltar
-              </button>
-            </div>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {imagensList.map((src, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => setSelectedImage(src)}
-                  className="w-16 h-16 rounded-lg overflow-hidden border border-stone-200 hover:border-sky-400 transition-colors cursor-pointer bg-stone-50"
-                >
-                  <img src={src} alt={`Foto ${i + 1}`} className="w-full h-full object-cover" />
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+      <div className="space-y-2 border-t pt-3 mt-3">
+        {mostrarFotos ? (
+          <FotosDenuncia denunciaId={d.id} />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setMostrarFotos(true)}
+            className="text-xs font-semibold text-sky-700 hover:underline flex items-center gap-1.5 cursor-pointer"
+          >
+            <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            Ver fotos
+          </button>
+        )}
+      </div>
 
       <div className="flex items-center justify-between text-xs text-muted-foreground pt-2">
         <span>Protocolo: <strong>{d.protocolo}</strong></span>
-        <span>{d.dataOcorrencia}</span>
+        <span>{formatarDataBr(d.dataOcorrencia)}</span>
       </div>
       <div className="text-xs text-muted-foreground">
-        Denunciante: {d.nomeDenunciante}
+        Denunciante: {determineNomeDenunciante({ isAnonima: !d.identificacao, userName: d.nomeDenunciante })}
       </div>
     </div>
   );
@@ -271,9 +222,9 @@ function DenunciaCard({ d }: { d: Denuncia }) {
 export function MapaOcorrencias({ denuncias }: { readonly denuncias: Denuncia[] }) {
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
-  const [selectedBairro, setSelectedBairro] = useState<BairroGroup | null>(null);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [resolvedCoords, setResolvedCoords] = useState<Record<string, [number, number]>>({});
+  const [chaveSelecionada, setChaveSelecionada] = useState<string | null>(null);
+  // null = consultado e não encontrado.
+  const [resolvidas, setResolvidas] = useState(() => new Map<string, [number, number] | null>());
   const [deselectedTipos, setDeselectedTipos] = useState<Set<string>>(new Set());
 
   const availableTipos = useMemo(() => {
@@ -293,58 +244,42 @@ export function MapaOcorrencias({ denuncias }: { readonly denuncias: Denuncia[] 
     });
   };
 
-  const bairroGroups = useMemo(() => {
-    const groups: Record<string, Denuncia[]> = {};
-    denuncias.forEach((d) => {
-      const bairro = d.bairroOcorrencia?.trim();
-      if (!bairro) return;
-      if (deselectedTipos.has(d.tipoDenuncia)) return;
-
-      if (!groups[bairro]) groups[bairro] = [];
-      groups[bairro].push(d);
+  const bairroGroups = useMemo<BairroGroup[]>(() => {
+    const visiveis = denuncias.filter((d) => !deselectedTipos.has(d.tipoDenuncia));
+    return Array.from(agruparPorBairro(visiveis)).flatMap(([chave, grupo]) => {
+      const coords = COORDENADAS_FIXAS.get(chave) ?? resolvidas.get(chave);
+      return coords ? [{ chave, coords, ...grupo }] : [];
     });
+  }, [denuncias, resolvidas, deselectedTipos]);
 
-    const allCoords = { ...NORMALIZED_BAIRRO_COORDS, ...resolvedCoords };
-
-    return Object.entries(groups)
-      .filter(([bairro]) => allCoords[bairro.toLowerCase()])
-      .map(([bairro, denuncias]) => ({
-        bairro,
-        coords: allCoords[bairro.toLowerCase()],
-        denuncias,
-      }));
-  }, [denuncias, resolvedCoords, deselectedTipos]);
+  const semCoordenadaFixa = useMemo(
+    () => Array.from(agruparPorBairro(denuncias)).filter(([chave]) => !COORDENADAS_FIXAS.has(chave)),
+    [denuncias]
+  );
+  const localizando = semCoordenadaFixa.filter(([chave]) => !resolvidas.has(chave)).length;
+  const naoLocalizados = semCoordenadaFixa.filter(([chave]) => resolvidas.get(chave) === null).length;
 
   useEffect(() => {
-    const unknownBairros = new Set<string>();
-    denuncias.forEach((d) => {
-      const bairro = d.bairroOcorrencia?.trim();
-      if (bairro && !NORMALIZED_BAIRRO_COORDS[bairro.toLowerCase()] && !resolvedCoords[bairro.toLowerCase()]) {
-        unknownBairros.add(bairro);
+    const controle = new AbortController();
+    const { signal } = controle;
+
+    void (async () => {
+      for (const [chave, { bairro }] of semCoordenadaFixa) {
+        const jaConsultado = geocodificador.emCache(bairro);
+        const coords = await geocodificador.geocodificar(bairro, { signal });
+        if (signal.aborted) return;
+        setResolvidas((anterior) =>
+          anterior.get(chave) === coords && anterior.has(chave) ? anterior : new Map(anterior).set(chave, coords)
+        );
+        if (!jaConsultado) await esperar(1000, signal);
+        if (signal.aborted) return;
       }
-    });
+    })();
 
-    if (unknownBairros.size === 0) return;
+    return () => controle.abort();
+  }, [semCoordenadaFixa]);
 
-    const resolveAll = async () => {
-      const newCoords: Record<string, [number, number]> = {};
-
-      for (const bairro of unknownBairros) {
-        const coords = await geocodeBairro(bairro);
-        if (coords) {
-          newCoords[bairro.toLowerCase()] = coords;
-        }
-
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-      }
-
-      if (Object.keys(newCoords).length > 0) {
-        setResolvedCoords((prev) => ({ ...prev, ...newCoords }));
-      }
-    };
-
-    resolveAll();
-  }, [denuncias, resolvedCoords]);
+  const selecionado = bairroGroups.find((g) => g.chave === chaveSelecionada) ?? null;
 
   useEffect(() => {
     if (!mapRef.current || mapInstanceRef.current) return;
@@ -384,18 +319,16 @@ export function MapaOcorrencias({ denuncias }: { readonly denuncias: Denuncia[] 
 
     bairroGroups.forEach((group) => {
       const marker = L.marker(group.coords, {
+        title: group.bairro,
         icon: createClusterIcon(group.denuncias.length),
       });
 
-      marker.bindTooltip(
-        `<strong>${group.bairro}</strong><br/>${group.denuncias.length} ocorrência${group.denuncias.length > 1 ? "s" : ""}`,
-        { direction: "top", offset: [0, -20] }
-      );
-
-      marker.on("click", () => {
-        setSelectedBairro(group);
-        setModalOpen(true);
+      marker.bindTooltip(criarDica(group.bairro, group.denuncias.length), {
+        direction: "top",
+        offset: [0, -20],
       });
+
+      marker.on("click", () => setChaveSelecionada(group.chave));
 
       marker.addTo(map);
       bounds.extend(group.coords);
@@ -414,6 +347,13 @@ export function MapaOcorrencias({ denuncias }: { readonly denuncias: Denuncia[] 
             <h1 className="text-xl sm:text-2xl font-bold text-slate-800">Mapa de Ocorrências</h1>
             <p className="text-sm sm:text-base text-slate-500">
               Clique em um alfinete para ver as denúncias do bairro
+            </p>
+            <p role="status" className="text-xs text-stone-500">
+              {localizando > 0
+                ? `Localizando ${localizando} bairro(s) no mapa...`
+                : naoLocalizados > 0
+                  ? `${naoLocalizados} bairro(s) não localizado(s) e fora do mapa.`
+                  : ""}
             </p>
           </div>
         </div>
@@ -475,19 +415,19 @@ export function MapaOcorrencias({ denuncias }: { readonly denuncias: Denuncia[] 
         </div>
       </div>
 
-      <Dialog open={modalOpen} onOpenChange={setModalOpen}>
+      <Dialog open={selecionado !== null} onOpenChange={(aberto) => !aberto && setChaveSelecionada(null)}>
         <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-lg flex items-center gap-2">
-              Ocorrências — {selectedBairro?.bairro}
+              Ocorrências — {selecionado?.bairro}
             </DialogTitle>
             <DialogDescription>
-              {selectedBairro?.denuncias.length} denúncia{(selectedBairro?.denuncias.length ?? 0) > 1 ? "s" : ""} registrada{(selectedBairro?.denuncias.length ?? 0) > 1 ? "s" : ""}
+              {selecionado?.denuncias.length} denúncia{(selecionado?.denuncias.length ?? 0) > 1 ? "s" : ""} registrada{(selecionado?.denuncias.length ?? 0) > 1 ? "s" : ""}
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-3 mt-2">
-            {selectedBairro?.denuncias.map((d) => (
+            {selecionado?.denuncias.map((d) => (
               <DenunciaCard key={d.id} d={d} />
             ))}
           </div>

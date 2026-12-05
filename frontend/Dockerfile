@@ -1,4 +1,4 @@
-FROM node:20-alpine AS base
+FROM node:24-alpine AS base
 WORKDIR /app
 
 # --------- DEPENDENCIAS ---------
@@ -23,6 +23,12 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
+# Resolvidas no build: o destino do proxy /api/* fica gravado no resultado.
+# Ex.: docker build --build-arg API_PROXY_TARGET=https://sua-api.example.com .
+ARG NEXT_PUBLIC_API_URL
+ARG API_PROXY_TARGET
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+ENV API_PROXY_TARGET=$API_PROXY_TARGET
 RUN npm run build
 
 # --------- RUNNER ---------

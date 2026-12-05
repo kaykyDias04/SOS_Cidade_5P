@@ -9,13 +9,18 @@ import {
   TextInput,
   ActivityIndicator,
   Alert,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { usersAPI, User } from '@/lib/api';
+import { pedirConfirmacao } from '@/lib/confirmacao';
+import { useAuthStore } from '@/store/useAuthStore';
 
 export default function GestoresScreen() {
+  const meuId = useAuthStore((s) => s.user?.id);
+  const [erroLista, setErroLista] = useState<string | null>(null);
   const [gestores, setGestores] = useState<User[]>([]);
   const [loading, setLoading] = useState(false);
   const [showModal, setShowModal] = useState(false);
@@ -30,7 +35,8 @@ export default function GestoresScreen() {
   const fetchGestores = async () => {
     setLoading(true);
     const res = await usersAPI.list('GESTOR');
-    if (res.success && res.data) setGestores(res.data as User[]);
+    if (res.success && res.data) setGestores(res.data);
+    setErroLista(res.success ? null : res.error ?? 'Falha ao carregar gestores');
     setLoading(false);
   };
 
@@ -48,7 +54,7 @@ export default function GestoresScreen() {
   const handleCreate = async () => {
     if (!validate()) return;
     setSubmitting(true);
-    const res = await usersAPI.create({ name: nome.trim(), email: email.trim(), password: senha, role: 'GESTOR' });
+    const res = await usersAPI.createGestor({ name: nome.trim(), email: email.trim().toLowerCase(), password: senha });
     setSubmitting(false);
     if (res.success && res.data) {
       Toast.show({ type: 'success', text1: 'Gestor criado!', text2: `${nome} foi adicionado com sucesso.` });
@@ -56,29 +62,33 @@ export default function GestoresScreen() {
       setNome(''); setEmail(''); setSenha('');
       fetchGestores();
     } else {
-      Toast.show({ type: 'error', text1: 'Erro', text2: 'Falha ao criar gestor' });
+      Toast.show({ type: 'error', text1: 'Falha ao criar gestor', text2: res.error });
+    }
+  };
+
+  const remover = async (gestor: User) => {
+    const res = await usersAPI.delete(gestor.id);
+    if (res.success) {
+      setGestores((g) => g.filter((u) => u.id !== gestor.id));
+      Toast.show({ type: 'success', text1: 'Gestor removido' });
+    } else {
+      Toast.show({ type: 'error', text1: 'Erro', text2: res.error });
     }
   };
 
   const handleDelete = (gestor: User) => {
-    Alert.alert(
-      'Remover Gestor',
-      `Tem certeza que deseja remover ${gestor.name}?`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Remover', style: 'destructive',
-          onPress: async () => {
-            const res = await usersAPI.delete(gestor.id);
-            if (res.success) {
-              setGestores((g) => g.filter((u) => u.id !== gestor.id));
-              Toast.show({ type: 'success', text1: 'Gestor removido' });
-            } else {
-              Toast.show({ type: 'error', text1: 'Erro', text2: res.error });
-            }
-          },
-        },
-      ]
+    pedirConfirmacao(
+      {
+        titulo: 'Remover Gestor',
+        mensagem: `Tem certeza que deseja remover ${gestor.name}?`,
+        acao: 'Remover',
+        aoConfirmar: () => remover(gestor),
+      },
+      {
+        plataforma: Platform.OS,
+        confirmarNoNavegador: (texto) => window.confirm(texto),
+        alertar: Alert.alert,
+      },
     );
   };
 
@@ -94,13 +104,16 @@ export default function GestoresScreen() {
       <View style={styles.roleBadge}>
         <Text style={styles.roleText}>GESTOR</Text>
       </View>
-      <TouchableOpacity
-        onPress={() => handleDelete(item)}
-        style={styles.deleteBtn}
-        accessibilityLabel={`Remover ${item.name}`}
-      >
-        <Ionicons name="trash-outline" size={18} color="#EF4444" />
-      </TouchableOpacity>
+      {/* A API recusa a exclusão da própria conta. */}
+      {item.id !== meuId && (
+        <TouchableOpacity
+          onPress={() => handleDelete(item)}
+          style={styles.deleteBtn}
+          accessibilityLabel={`Remover ${item.name}`}
+        >
+          <Ionicons name="trash-outline" size={18} color="#EF4444" />
+        </TouchableOpacity>
+      )}
     </View>
   );
 
@@ -111,6 +124,7 @@ export default function GestoresScreen() {
         <View>
           <Text style={styles.headerTitle}>Gestores</Text>
           <Text style={styles.headerSub}>{gestores.length} gestores ativos</Text>
+          {!!erroLista && <Text style={styles.errorText}>{erroLista}</Text>}
         </View>
         <TouchableOpacity
           style={styles.addBtn}
@@ -200,7 +214,11 @@ export default function GestoresScreen() {
                   onChangeText={(v) => { setSenha(v); setErrors((e) => ({ ...e, senha: '' })); }}
                   accessibilityLabel="Campo senha"
                 />
-                <TouchableOpacity onPress={() => setShowSenha(!showSenha)}>
+                <TouchableOpacity
+                  onPress={() => setShowSenha(!showSenha)}
+                  accessibilityRole="button"
+                  accessibilityLabel={showSenha ? 'Ocultar senha' : 'Mostrar senha'}
+                >
                   <Ionicons name={showSenha ? 'eye-off-outline' : 'eye-outline'} size={18} color="#9ca3af" />
                 </TouchableOpacity>
               </View>

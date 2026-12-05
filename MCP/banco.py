@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from contextlib import closing
-from typing import Iterable
+from typing import Iterable, NamedTuple
 
 import psycopg2
 from psycopg2 import sql
@@ -12,153 +12,287 @@ TABELAS_PERMITIDAS_PADRAO: tuple[str, ...] = (
     "vw_denuncias_clima",
 )
 
-_PALAVRAS_PROIBIDAS_RE = re.compile(
-    r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE|COPY|EXECUTE|CALL|VACUUM|DO|SET|TABLE|LATERAL)\b",
-    re.IGNORECASE,
-)
-_FUNCOES_E_CATALOGOS_PROIBIDOS_RE = re.compile(
-    r"\b("
-    r"[a-z0-9_]*_to_xml[a-z0-9_]*"
-    r"|[a-z0-9_]*_and_xmlschema"
-    r"|xmltable|xpath"
-    r"|pg_[a-z0-9_]+"
-    r"|information_schema"
-    r"|lo_[a-z0-9_]+"
-    r"|dblink[a-z0-9_]*"
-    r"|current_setting|set_config"
-    r")\b",
-    re.IGNORECASE,
-)
+TEMPO_MAXIMO_CONSULTA_MS = 5000
+LINHAS_MAXIMAS = 1000
+
+# Mesma lógica de `backend/src/services/clima-sql.ts`; os vetores de teste são
+# compartilhados (backend/tests/unit/clima-sql.test.ts e ETL/tests/test_mcp_sql_seguro.py).
 _COMENTARIO_SQL_RE = re.compile(r"--|/\*|\*/")
-_DOLLAR_QUOTE_RE = re.compile(r"\$[^\s$]*\$")
-_ESCAPE_OU_UNICODE_STRING_RE = re.compile(r"(?<![A-Za-z0-9_])(?:E|U&)'", re.IGNORECASE)
-_STRING_LITERAL_RE = re.compile(r"'(?:''|[^'])*'")
-_TOKEN_FROM_SCAN_RE = re.compile(r'"(?:""|[^"])*"|[A-Za-z_][A-Za-z0-9_]*|[(),]')
-_FUNCOES_COM_FROM_INTERNO: frozenset[str] = frozenset({"EXTRACT", "TRIM", "SUBSTRING"})
-_CLAUSULAS_FIM_FROM: frozenset[str] = frozenset(
-    {
-        "WHERE",
-        "GROUP",
-        "HAVING",
-        "ORDER",
-        "LIMIT",
-        "OFFSET",
-        "UNION",
-        "INTERSECT",
-        "EXCEPT",
-        "FETCH",
-        "WINDOW",
-        "FOR",
-        "INTO",
-    }
-)
-_CTE_NOME_RE = re.compile(
-    r"(?:\bWITH\s+(?:RECURSIVE\s+)?|,\s*)([A-Za-z_][A-Za-z0-9_]*)\s*(?:\([^)]*\))?\s+AS\s*\(",
+_DOLLAR_QUOTE_RE = re.compile(r"\$(?:[A-Za-z0-9_]|[^\x00-\x7f])*\$")
+_ESCAPE_OU_UNICODE_RE = re.compile(r"(?:^|[^A-Za-z0-9_])(?:E|U&)\s*['\"]", re.IGNORECASE)
+
+_PALAVRAS_PROIBIDAS_RE = re.compile(
+    r"INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|GRANT|REVOKE|CREATE|REPLACE|COPY|EXECUTE|EXEC|CALL|DO|SET|"
+    r"RESET|LOCK|VACUUM|ANALYZE|COMMENT|SECURITY|LISTEN|NOTIFY|PREPARE|DEALLOCATE|INTO|MERGE|SHOW|EXPLAIN|"
+    r"RETURNING|TABLE|LATERAL|RECURSIVE",
     re.IGNORECASE,
 )
-_RELACAO_FROM_JOIN_RE = re.compile(
-    r"\b(?:FROM|JOIN)\s+((?:\"[A-Za-z_][A-Za-z0-9_]*\"|[A-Za-z_][A-Za-z0-9_]*)"
-    r"(?:\s*\.\s*(?:\"[A-Za-z_][A-Za-z0-9_]*\"|[A-Za-z_][A-Za-z0-9_]*))?)",
+_OBJETOS_PERIGOSOS_RE = re.compile(
+    r"[a-z0-9_]*_to_xml[a-z0-9_]*|[a-z0-9_]*_and_xmlschema|xmltable|xpath|pg_[a-z0-9_]*|lo_[a-z0-9_]*|"
+    r"dblink[a-z0-9_]*|current_setting|set_config|information_schema|current_user|session_user|current_role|"
+    r"current_catalog|current_schema|reg(?:class|proc|procedure|role|namespace|type|oper|operator|config|"
+    r"dictionary|collation)",
     re.IGNORECASE,
+)
+_NOMES_SENSIVEIS: frozenset[str] = frozenset({"user", "denuncia", "notificacao", "_prisma_migrations"})
+
+# Tudo que não estiver nesta lista é recusado quando aparece como chamada de função.
+_FUNCOES_PERMITIDAS: frozenset[str] = frozenset(
+    (
+        "count sum avg min max round trunc floor ceil ceiling abs sign power sqrt mod ln log exp "
+        "coalesce nullif greatest least date_trunc date_part extract to_char to_date to_timestamp make_date age now "
+        "lower upper initcap trim btrim ltrim rtrim length char_length substring substr overlay position strpos "
+        "split_part concat concat_ws left right corr covar_pop covar_samp stddev stddev_pop stddev_samp variance "
+        "var_pop var_samp percentile_cont percentile_disc mode regr_slope regr_intercept regr_r2 row_number rank "
+        "dense_rank ntile lag lead first_value last_value nth_value cume_dist percent_rank string_agg array_agg "
+        "bool_and bool_or every cast numeric decimal varchar char character timestamp timestamptz time interval "
+        "date float float8 int int4 int8 integer bigint text boolean"
+    ).split()
+)
+
+# Palavras da linguagem que podem vir imediatamente antes de um "(".
+_PALAVRAS_ANTES_DE_PARENTESE: frozenset[str] = frozenset(
+    (
+        "SELECT FROM JOIN WHERE ON AND OR NOT IN EXISTS ANY ALL SOME CASE WHEN THEN ELSE END AS OVER FILTER WITHIN "
+        "GROUP BY HAVING ORDER PARTITION USING UNION INTERSECT EXCEPT WITH DISTINCT IS LIKE ILIKE BETWEEN LIMIT "
+        "OFFSET ARRAY ROW MATERIALIZED"
+    ).split()
+)
+_TERMINADORES_FROM: frozenset[str] = frozenset(
+    "WHERE GROUP HAVING ORDER LIMIT OFFSET FETCH UNION INTERSECT EXCEPT WINDOW FOR".split()
+)
+_FUNCOES_COM_FROM_INTERNO: frozenset[str] = frozenset({"EXTRACT", "TRIM", "SUBSTRING", "OVERLAY"})
+
+# A ordem das alternativas importa: o texto é lido da esquerda para a direita, como o
+# PostgreSQL faz, para que aspas dentro de um identificador não escondam o que vem depois.
+# Somente espaços ASCII: o PostgreSQL trata os demais como parte de um nome.
+_PADROES: tuple[tuple[str | None, re.Pattern[str]], ...] = (
+    (None, re.compile(r"[ \t\r\n\f]+")),
+    ("texto", re.compile(r"'(?:''|[^'])*'")),
+    # `(?!")` recusa o escape `""`, que juntaria dois trechos em um único nome.
+    ("identificador", re.compile(r'"[\w .%()/-]+"(?!")')),
+    ("palavra", re.compile(r"[^\W\d]\w*")),
+    # "1." e ".5" são números: o ponto não pode fazer a palavra seguinte parecer uma coluna.
+    ("numero", re.compile(r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")),
+    ("simbolo", re.compile(r"::|[(),.\[\]]|[-+*/<>=~!@#%^&|`?:]+")),
 )
 
 
-def _normalizar_identificador_relacao(token: str) -> tuple[str | None, str]:
-    partes = [p.strip().strip('"').lower() for p in token.split(".")]
-    if len(partes) == 2:
-        return partes[0], partes[1]
-    return None, partes[0]
+class _Token(NamedTuple):
+    tipo: str
+    valor: str
 
 
-def _extrair_ctes(sql_sem_strings: str) -> set[str]:
-    if not re.match(r"^\s*WITH\b", sql_sem_strings, re.IGNORECASE):
-        return set()
-    return {m.group(1).lower() for m in _CTE_NOME_RE.finditer(sql_sem_strings)}
+class _Cte(NamedTuple):
+    nome: str
+    posicao_nome: int
+    fim: int
 
 
-def _mascarar_from_de_funcoes_sql(sql_sem_strings: str) -> str:
-    """Mascara a preposição FROM direta de EXTRACT/TRIM/SUBSTRING sem ocultar subqueries internas."""
-    pilha_func_from: list[bool] = [False]
-    func_from_disponivel: list[bool] = [False]
-    palavra_anterior: str | None = None
-    intervalos_mascarar: list[tuple[int, int]] = []
+class _Referencia(NamedTuple):
+    schema: str | None
+    tabela: str
+    posicao: int
 
-    for match in _TOKEN_FROM_SCAN_RE.finditer(sql_sem_strings):
-        token = match.group(0)
-        if token == "(":
-            eh_func = palavra_anterior in _FUNCOES_COM_FROM_INTERNO
-            pilha_func_from.append(eh_func)
-            func_from_disponivel.append(eh_func)
-            palavra_anterior = None
-        elif token == ")":
-            if len(pilha_func_from) == 1:
-                raise ValueError("Parênteses desbalanceados na consulta SQL.")
-            pilha_func_from.pop()
-            func_from_disponivel.pop()
-            palavra_anterior = None
-        elif token == ",":
-            palavra_anterior = None
-        elif token.startswith('"'):
-            palavra_anterior = None
+
+def _tokenizar(consulta: str) -> list[_Token]:
+    tokens: list[_Token] = []
+    posicao = 0
+    while posicao < len(consulta):
+        for tipo, padrao in _PADROES:
+            achado = padrao.match(consulta, posicao)
+            if not achado:
+                continue
+            if tipo:
+                bruto = achado.group(0)
+                tokens.append(_Token(tipo, bruto[1:-1] if tipo == "identificador" else bruto))
+            posicao = achado.end()
+            break
         else:
-            palavra = token.upper()
-            if palavra == "FROM" and pilha_func_from[-1] and func_from_disponivel[-1]:
-                intervalos_mascarar.append((match.start(), match.end()))
-                func_from_disponivel[-1] = False
-            palavra_anterior = palavra
-
-    if len(pilha_func_from) != 1:
-        raise ValueError("Parênteses desbalanceados na consulta SQL.")
-
-    if not intervalos_mascarar:
-        return sql_sem_strings
-
-    partes: list[str] = []
-    ultimo = 0
-    for ini, fim in intervalos_mascarar:
-        partes.append(sql_sem_strings[ultimo:ini])
-        partes.append(" " * (fim - ini))
-        ultimo = fim
-    partes.append(sql_sem_strings[ultimo:])
-    return "".join(partes)
+            raise ValueError("A consulta contém caracteres ou aspas não permitidos.")
+    return tokens
 
 
-def _contem_comma_join_em_from(sql_normalizado: str) -> bool:
-    """Detecta joins implícitos por vírgula em qualquer cláusula FROM (inclusive após subqueries)."""
-    pilha_em_from: list[bool] = [False]
-    for match in _TOKEN_FROM_SCAN_RE.finditer(sql_normalizado):
-        token = match.group(0)
-        if token == "(":
-            pilha_em_from.append(False)
-        elif token == ")":
-            if len(pilha_em_from) == 1:
+def _em(tokens: list[_Token], i: int) -> _Token | None:
+    return tokens[i] if 0 <= i < len(tokens) else None
+
+
+def _eh_nome(token: _Token | None) -> bool:
+    return token is not None and token.tipo in ("palavra", "identificador")
+
+
+def _eh_simbolo(token: _Token | None, valor: str) -> bool:
+    return token is not None and token.tipo == "simbolo" and token.valor == valor
+
+
+def _maiuscula(token: _Token | None) -> str:
+    # Só ASCII: "ſ".upper() vira "S", mas para o PostgreSQL continua sendo outra letra.
+    return token.valor.upper() if token is not None and token.valor.isascii() else ""
+
+
+def _normalizar_nome(token: _Token) -> str:
+    """Identificador entre aspas preserva maiúsculas; sem aspas o PostgreSQL converte para minúsculas."""
+    if token.tipo == "identificador" or not token.valor.isascii():
+        return token.valor
+    return token.valor.lower()
+
+
+def _palavra_chave(tokens: list[_Token], i: int) -> str:
+    """Palavra-chave na posição i: não vale para nomes entre aspas, colunas (a.limit) nem apelidos (AS x)."""
+    token = _em(tokens, i)
+    if token is None or token.tipo != "palavra":
+        return ""
+    anterior = _em(tokens, i - 1)
+    if _eh_simbolo(anterior, "."):
+        return ""
+    # Em "x.as FROM t" o "as" é uma coluna, então o FROM continua sendo palavra-chave.
+    if anterior is not None and _maiuscula(anterior) == "AS" and _palavra_chave(tokens, i - 1) == "AS":
+        return ""
+    return _maiuscula(token)
+
+
+def _mapear_parenteses(tokens: list[_Token]) -> dict[int, int]:
+    pares: dict[int, int] = {}
+    pilha: list[int] = []
+    for i, token in enumerate(tokens):
+        if _eh_simbolo(token, "("):
+            pilha.append(i)
+        elif _eh_simbolo(token, ")"):
+            if not pilha:
                 raise ValueError("Parênteses desbalanceados na consulta SQL.")
-            pilha_em_from.pop()
-        elif token == ",":
-            if pilha_em_from[-1]:
-                return True
-        elif not token.startswith('"'):
-            palavra = token.upper()
-            if palavra == "FROM":
-                pilha_em_from[-1] = True
-            elif palavra in _CLAUSULAS_FIM_FROM:
-                pilha_em_from[-1] = False
-
-    if len(pilha_em_from) != 1:
+            pares[pilha.pop()] = i
+    if pilha:
         raise ValueError("Parênteses desbalanceados na consulta SQL.")
-    return False
+    return pares
 
 
-def _extrair_relacoes_referenciadas(sql_normalizado: str) -> list[tuple[str | None, str]]:
-    relacoes: list[tuple[str | None, str]] = []
+def _extrair_ctes(tokens: list[_Token], pares: dict[int, int]) -> list[_Cte]:
+    if _palavra_chave(tokens, 0) != "WITH":
+        return []
+    erro = "Cláusula WITH em formato não permitido."
+    ctes: list[_Cte] = []
+    i = 1
+    while True:
+        nome = _em(tokens, i)
+        if not _eh_nome(nome):
+            raise ValueError(erro)
+        posicao_nome = i
+        i += 1
+        if _eh_simbolo(_em(tokens, i), "("):  # lista de colunas
+            i = pares[i] + 1
+        if _maiuscula(_em(tokens, i)) != "AS":
+            raise ValueError(erro)
+        i += 1
+        while _maiuscula(_em(tokens, i)) in ("NOT", "MATERIALIZED"):
+            i += 1
+        if not _eh_simbolo(_em(tokens, i), "("):
+            raise ValueError(erro)
+        fim = pares[i]
+        ctes.append(_Cte(_normalizar_nome(nome), posicao_nome, fim))
+        i = fim + 1
+        if not _eh_simbolo(_em(tokens, i), ","):
+            return ctes
+        i += 1
 
-    for match in _RELACAO_FROM_JOIN_RE.finditer(sql_normalizado):
-        alvo = match.group(1).strip()
-        if alvo.startswith("("):
+
+def _validar_chamadas_de_funcao(tokens: list[_Token], ctes: list[_Cte]) -> None:
+    definicoes_cte = {c.posicao_nome for c in ctes}
+    for i in range(1, len(tokens)):
+        if not _eh_simbolo(tokens[i], "("):
             continue
-        relacoes.append(_normalizar_identificador_relacao(alvo))
+        nome = tokens[i - 1]
+        if not _eh_nome(nome) or (i - 1) in definicoes_cte:
+            continue
 
-    return relacoes
+        antes = _em(tokens, i - 2)
+        # Apelido com lista de colunas: "(SELECT ...) AS t(a)".
+        if _eh_simbolo(antes, ")") or _maiuscula(antes) == "AS":
+            continue
+
+        if nome.tipo == "palavra" and _maiuscula(nome) in _PALAVRAS_ANTES_DE_PARENTESE:
+            continue
+
+        if (
+            nome.tipo != "palavra"
+            or _eh_simbolo(antes, ".")
+            or _normalizar_nome(nome) not in _FUNCOES_PERMITIDAS
+        ):
+            raise ValueError(f'Função "{nome.valor}" não permitida na consulta SQL.')
+
+
+def _extrair_referencias(tokens: list[_Token]) -> list[_Referencia]:
+    referencias: list[_Referencia] = []
+    profundidade = 0
+    com_from: set[int] = set()
+    from_interno: set[int] = set()
+    i = 0
+    while i < len(tokens):
+        token = tokens[i]
+
+        if _eh_simbolo(token, "("):
+            profundidade += 1
+            if _palavra_chave(tokens, i - 1) in _FUNCOES_COM_FROM_INTERNO:
+                from_interno.add(profundidade)
+            i += 1
+            continue
+        if _eh_simbolo(token, ")"):
+            com_from.discard(profundidade)
+            from_interno.discard(profundidade)
+            profundidade -= 1
+            i += 1
+            continue
+        if _eh_simbolo(token, ","):
+            if profundidade in com_from:
+                raise ValueError(
+                    "Joins implícitos por vírgula na cláusula FROM não são permitidos; use JOIN explícito."
+                )
+            i += 1
+            continue
+
+        palavra = _palavra_chave(tokens, i)
+        if palavra in _TERMINADORES_FROM:
+            com_from.discard(profundidade)
+        if palavra not in ("FROM", "JOIN"):
+            i += 1
+            continue
+        if palavra == "FROM":
+            if profundidade in from_interno:
+                i += 1
+                continue
+            if _palavra_chave(tokens, i - 1) == "DISTINCT" and _palavra_chave(tokens, i - 2) in ("IS", "NOT"):
+                i += 1
+                continue
+            com_from.add(profundidade)
+
+        j = i + 1
+        if _palavra_chave(tokens, j) == "ONLY":
+            j += 1
+        alvo = _em(tokens, j)
+
+        if _eh_simbolo(alvo, "("):
+            # Só subconsulta: um join entre parênteses esconderia a primeira tabela.
+            if _palavra_chave(tokens, j + 1) not in ("SELECT", "WITH"):
+                raise ValueError("Após FROM ou JOIN use uma relação permitida ou uma subconsulta SELECT.")
+            i += 1
+            continue
+        if not _eh_nome(alvo):
+            raise ValueError("Referência de tabela em formato não permitido.")
+
+        schema: str | None = None
+        tabela = alvo
+        if _eh_simbolo(_em(tokens, j + 1), "."):
+            segundo = _em(tokens, j + 2)
+            if not _eh_nome(segundo) or _eh_simbolo(_em(tokens, j + 3), "."):
+                raise ValueError("Referência de tabela em formato não permitido.")
+            schema = _normalizar_nome(alvo)
+            tabela = segundo
+            j += 2
+        if _eh_simbolo(_em(tokens, j + 1), "("):
+            raise ValueError("Funções na cláusula FROM não são permitidas.")
+        referencias.append(_Referencia(schema, _normalizar_nome(tabela), j))
+        i = j + 1
+
+    return referencias
 
 
 class BancoNeon:
@@ -185,7 +319,7 @@ class BancoNeon:
     def _conectar(self):
         if not self.database_url:
             raise RuntimeError(
-                "Configure NEON_DATABASE_URL no `.env` da raiz do repositório (ou em ETL/.env)."
+                "Configure AI_DATABASE_URL ou NEON_DATABASE_URL no `.env` da raiz do repositório (ou em ETL/.env)."
             )
 
         conexao = psycopg2.connect(self.database_url, connect_timeout=15)
@@ -208,74 +342,84 @@ class BancoNeon:
         if not consulta or not isinstance(consulta, str):
             raise ValueError("A consulta SQL deve ser uma string não vazia.")
 
-        consulta_limpa = consulta.strip().removesuffix(";").strip()
-        if (
-            not re.match(r"^(SELECT|WITH)\b", consulta_limpa, re.IGNORECASE)
-            or ";" in consulta_limpa
-        ):
-            raise ValueError("Somente uma única consulta SELECT/WITH somente leitura é permitida.")
+        consulta_limpa = consulta.strip()
 
+        # Comentários, dollar-quoting e escapes são barrados antes de qualquer leitura de literais.
         if _COMENTARIO_SQL_RE.search(consulta_limpa):
             raise ValueError("Comentários SQL ('--' ou '/* */') não são permitidos.")
 
         if _DOLLAR_QUOTE_RE.search(consulta_limpa):
             raise ValueError("Dollar-quoting PostgreSQL ('$tag$...$tag$') não é permitido.")
 
-        if "\\" in consulta_limpa or _ESCAPE_OU_UNICODE_STRING_RE.search(consulta_limpa):
+        if "\\" in consulta_limpa or _ESCAPE_OU_UNICODE_RE.search(consulta_limpa):
             raise ValueError("Strings de escape/Unicode (E'...', U&'...' ou '\\') não são permitidas.")
 
-        if "'" in _STRING_LITERAL_RE.sub("", consulta_limpa):
-            raise ValueError("String literal não fechada na consulta SQL.")
+        # Um único ponto e vírgula, opcional, no final; qualquer outro é recusado pelo lexer.
+        consulta_limpa = consulta_limpa.removesuffix(";").strip()
 
-        sql_sem_strings = _STRING_LITERAL_RE.sub("''", consulta_limpa)
+        if not re.match(r"(SELECT|WITH)\b", consulta_limpa, re.IGNORECASE):
+            raise ValueError("Somente uma única consulta SELECT/WITH somente leitura é permitida.")
 
-        if _PALAVRAS_PROIBIDAS_RE.search(sql_sem_strings):
-            raise ValueError("Comando SQL não permitido: apenas consultas SELECT somente leitura.")
+        tokens = _tokenizar(consulta_limpa)
 
-        if _FUNCOES_E_CATALOGOS_PROIBIDOS_RE.search(sql_sem_strings):
-            raise ValueError(
-                "Função ou catálogo de sistema não permitido na consulta SQL."
-            )
+        for token in tokens:
+            if not _eh_nome(token):
+                continue
+            if token.tipo == "palavra" and _PALAVRAS_PROIBIDAS_RE.fullmatch(token.valor):
+                raise ValueError("Comando SQL não permitido: apenas consultas SELECT somente leitura.")
+            if _OBJETOS_PERIGOSOS_RE.fullmatch(token.valor):
+                raise ValueError("Função ou catálogo de sistema não permitido na consulta SQL.")
+            if token.valor.lower() in _NOMES_SENSIVEIS:
+                raise ValueError("Acesso a tabelas transacionais ou sensíveis não é permitido.")
 
-        sql_normalizado = _mascarar_from_de_funcoes_sql(sql_sem_strings)
+        pares = _mapear_parenteses(tokens)
+        ctes = _extrair_ctes(tokens, pares)
+        _validar_chamadas_de_funcao(tokens, ctes)
 
-        if _contem_comma_join_em_from(sql_normalizado):
-            raise ValueError(
-                "Joins implícitos por vírgula na cláusula FROM não são permitidos; use JOIN explícito."
-            )
-
-        ctes = _extrair_ctes(sql_normalizado)
-        relacoes = _extrair_relacoes_referenciadas(sql_normalizado)
+        # Um nome de CTE só vale depois que a definição dela terminou: dentro do próprio
+        # corpo, o mesmo nome aponta para a tabela real.
+        relacoes = [
+            ref
+            for ref in _extrair_referencias(tokens)
+            if not (ref.schema is None and any(c.nome == ref.tabela and c.fim < ref.posicao for c in ctes))
+        ]
         if not relacoes:
             raise ValueError(
                 "A consulta deve referenciar ao menos uma relação analítica permitida "
                 f"({', '.join(self.tabelas_permitidas)})."
             )
 
-        for schema_ref, nome_ref in relacoes:
-            if schema_ref is not None and schema_ref != self.schema.lower():
+        for ref in relacoes:
+            if ref.schema is not None and ref.schema != self.schema:
                 raise ValueError(
-                    f"Acesso negado ao schema '{schema_ref}'. "
+                    f"Acesso negado ao schema '{ref.schema}'. "
                     f"Somente o schema '{self.schema}' é permitido."
                 )
-            if nome_ref in ctes:
-                continue
-            if nome_ref not in self._allowlist_lower:
+            if ref.tabela not in self.tabelas_permitidas:
                 raise ValueError(
-                    f"Acesso negado à relação '{nome_ref}'. "
+                    f"Acesso negado à relação '{ref.tabela}'. "
                     f"Relações analíticas permitidas: {', '.join(self.tabelas_permitidas)}."
                 )
 
         return consulta_limpa
 
-    def consultar(self, consulta: str) -> list[dict]:
-        """Executa uma consulta SELECT validada contra a allowlist."""
+    def _executar_limitado(self, consulta: str, maximo: int) -> tuple[list[str], list[tuple]]:
+        """Valida e executa a consulta com tempo máximo e teto de linhas aplicados no servidor."""
         consulta = self._validar_select(consulta)
+        # As quebras de linha isolam a consulta; o LIMIT externo evita materializar tudo no cliente.
+        limitada = f"SELECT * FROM (\n{consulta}\n) AS consulta_limitada LIMIT {int(maximo)}"
         with closing(self._conectar()) as conexao:
             with conexao.cursor() as cursor:
-                cursor.execute(consulta)
+                # SET LOCAL vale só nesta transação e funciona também atrás do pooler do Neon.
+                cursor.execute("SET LOCAL statement_timeout = %s", (TEMPO_MAXIMO_CONSULTA_MS,))
+                cursor.execute(limitada)
                 colunas = [coluna[0] for coluna in cursor.description]
-                linhas = cursor.fetchall()
+                linhas = cursor.fetchmany(maximo)
+        return colunas, linhas
+
+    def consultar(self, consulta: str) -> list[dict]:
+        """Executa uma consulta SELECT validada contra a allowlist (até `LINHAS_MAXIMAS`)."""
+        colunas, linhas = self._executar_limitado(consulta, LINHAS_MAXIMAS)
         return [dict(zip(colunas, linha)) for linha in linhas]
 
     def listar_tabelas(self) -> list[str]:
@@ -375,7 +519,7 @@ class BancoNeon:
 
 
 class BancoComLimite(BancoNeon):
-    """BancoNeon que limita resultados via `fetchmany(limite + 1)` e sinaliza truncamento."""
+    """BancoNeon que limita resultados a `limite` linhas e sinaliza truncamento."""
 
     def __init__(
         self,
@@ -394,13 +538,8 @@ class BancoComLimite(BancoNeon):
         self.limite = limite
 
     def consultar(self, consulta: str) -> dict:
-        """Executa SELECT com `fetchmany(limite + 1)` e retorna linhas + metadados de truncamento."""
-        consulta = self._validar_select(consulta)
-        with closing(self._conectar()) as conexao:
-            with conexao.cursor() as cursor:
-                cursor.execute(consulta)
-                colunas = [coluna[0] for coluna in cursor.description]
-                linhas_brutas = cursor.fetchmany(self.limite + 1)
+        """Executa SELECT com LIMIT `limite + 1` e retorna linhas + metadados de truncamento."""
+        colunas, linhas_brutas = self._executar_limitado(consulta, self.limite + 1)
 
         truncado = len(linhas_brutas) > self.limite
         linhas_finais = linhas_brutas[: self.limite]

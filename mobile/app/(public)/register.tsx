@@ -53,11 +53,10 @@ export default function RegisterScreen() {
 
     setIsLoading(true);
     try {
-      const response = await usersAPI.create({
+      const response = await usersAPI.register({
         name: name.trim(),
         email: email.trim().toLowerCase(),
         password,
-        role: 'DENUNCIANTE',
       });
 
       if (response.success) {
@@ -159,7 +158,12 @@ export default function RegisterScreen() {
                   onChangeText={(v) => { setPassword(v); setErrors((e) => ({ ...e, password: undefined })); }}
                   accessibilityLabel="Campo de senha"
                 />
-                <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeBtn}>
+                <TouchableOpacity
+                  onPress={() => setShowPassword(!showPassword)}
+                  style={styles.eyeBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                >
                   <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={18} color="#9ca3af" />
                 </TouchableOpacity>
               </View>
@@ -180,7 +184,12 @@ export default function RegisterScreen() {
                   onChangeText={(v) => { setConfirmPassword(v); setErrors((e) => ({ ...e, confirmPassword: undefined })); }}
                   accessibilityLabel="Confirmar senha"
                 />
-                <TouchableOpacity onPress={() => setShowConfirmPassword(!showConfirmPassword)} style={styles.eyeBtn}>
+                <TouchableOpacity
+                  onPress={() => setShowConfirmPassword(!showConfirmPassword)}
+                  style={styles.eyeBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel={showConfirmPassword ? 'Ocultar confirmação de senha' : 'Mostrar confirmação de senha'}
+                >
                   <Ionicons name={showConfirmPassword ? 'eye-off-outline' : 'eye-outline'} size={18} color="#9ca3af" />
                 </TouchableOpacity>
               </View>

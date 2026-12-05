@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { mockPrisma, mockRedisMethods, resetMockDb } from './helpers/mockDb';
+import { addMockUser, mockPrisma, mockRedisMethods, resetMockDb } from './helpers/mockDb';
 import {
   generateDenuncianteToken,
   generateGestorToken,
@@ -32,6 +32,7 @@ describe('SUT API Tests - Módulo 06: Notificações ao Denunciante (/notificaco
   beforeEach(() => {
     resetMockDb();
     jest.clearAllMocks();
+    addMockUser({ id: 99, email: 'outro.denunciante@sos.com', name: 'Outro Cidadão', role: 'DENUNCIANTE' });
   });
 
   it('CT-NOT-01: Deve gerar e listar notificação para o denunciante quando o gestor finaliza uma denúncia identificada', async () => {

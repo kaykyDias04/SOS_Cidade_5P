@@ -8,8 +8,17 @@ import { useState, useRef } from "react";
 import { ImagePlus, X } from "lucide-react";
 
 import { useRouter } from "next/navigation";
-import { useAuthStore } from "@/src/store/useAuthStore";
 import { useDenunciasStore } from "@/src/store/useDenunciasStore";
+import { TIPOS_DENUNCIA, montarPayloadDenuncia } from "@/src/lib/denuncia.mjs";
+import {
+  DESCRICAO_MAXIMA,
+  MENSAGENS,
+  isTextoCurto,
+  protocoloDaResposta,
+  validateDescription,
+} from "@/src/lib/validation.mjs";
+import { MAX_IMAGENS } from "@/src/lib/imagens.mjs";
+import { prepararImagem } from "@/src/lib/comprimir-imagem";
 
 import { Button } from "@/src/components/ui/button";
 import { Textarea } from "@/src/components/ui/textarea";
@@ -76,80 +85,64 @@ const BAIRROS_RECIFE = [
   "Várzea",
 ];
 
+// Mesmas regras de validateDenunciaForm (src/lib/validation.mjs).
 const denunciaSchema = z.object({
-  tipoDenuncia: z.enum([
-    "PODA_ARVORE", "CALCADA_IRREGULAR", "FOCO_DENGUE", "SINALIZACAO_DANIFICADA",
-    "LIMPEZA_BUEIRO", "MANUTENCAO_PARQUE", "ANIMAL_SOLTO", "POLUICAO_SONORA",
-    "VAZAMENTO_AGUA", "TERRENO_BALDIO", "FALTA_AGUA", "LIXO",
-    "BURACO_VIA", "ILUMINACAO"
-  ], { message: "Selecione o tipo da denúncia." }),
-  isAnonima: z.boolean().default(true),
-  bairro: z.string().min(2, { message: "Selecione o bairro da ocorrência." }),
+  tipoDenuncia: z.string().refine((v) => isTextoCurto(v), { message: MENSAGENS.tipoDenuncia }),
+  isAnonima: z.boolean(),
+  bairro: z.string().refine((v) => isTextoCurto(v, 2), { message: MENSAGENS.bairro }),
   descricao: z
     .string()
-    .min(20, { message: "Descreva com no mínimo 20 caracteres." }),
-  consentimento: z
-    .boolean()
-    .refine((val) => val === true, { message: "Você precisa autorizar o compartilhamento dos dados." }),
+    .max(DESCRICAO_MAXIMA, { message: MENSAGENS.descricaoLonga })
+    .refine((v) => validateDescription(v) || v.length > DESCRICAO_MAXIMA, { message: MENSAGENS.descricao }),
+  consentimento: z.boolean().refine((v) => v, { message: MENSAGENS.consentimento }),
 });
 
-type DenunciaFormData = z.input<typeof denunciaSchema>;
+type DenunciaFormData = z.infer<typeof denunciaSchema>;
 
-const tipoLabels: Record<string, string> = {
-  PODA_ARVORE: "Poda de Árvore / Árvore Caída",
-  CALCADA_IRREGULAR: "Calçada Irregular",
-  FOCO_DENGUE: "Foco de Dengue / Água Parada",
-  SINALIZACAO_DANIFICADA: "Sinalização Danificada",
-  LIMPEZA_BUEIRO: "Limpeza de Bueiro (Boca de Lobo)",
-  MANUTENCAO_PARQUE: "Manutenção de Parques e Praças",
-  ANIMAL_SOLTO: "Animal de Grande Porte Solto",
-  POLUICAO_SONORA: "Poluição Sonora (Comercial/Obras)",
-  VAZAMENTO_AGUA: "Vazamento de Água Potável",
-  TERRENO_BALDIO: "Terreno Baldio Sujo",
-  FALTA_AGUA: "Falta D'Água",
-  LIXO: "Descarte Irregular de Lixo",
-  BURACO_VIA: "Buraco na Via",
-  ILUMINACAO: "Iluminação Pública",
+const VALORES_INICIAIS: DenunciaFormData = {
+  tipoDenuncia: "",
+  isAnonima: true,
+  bairro: "",
+  descricao: "",
+  consentimento: false,
 };
+
+// Ordem alfabética, com "Outro" por último.
+const TIPOS_ORDENADOS = [...TIPOS_DENUNCIA].sort((a, b) =>
+  a === "Outro" ? 1 : b === "Outro" ? -1 : a.localeCompare(b, "pt-BR")
+);
 
 export function FormDenuncias() {
   const form = useForm<DenunciaFormData>({
     resolver: zodResolver(denunciaSchema),
-    defaultValues: {
-      tipoDenuncia: "" as any,
-      isAnonima: true,
-      bairro: "",
-      descricao: "",
-      consentimento: false,
-    },
+    defaultValues: VALORES_INICIAIS,
   });
 
   const router = useRouter();
-  const { user } = useAuthStore();
-  const { createDenuncia, fetchDenuncias } = useDenunciasStore();
+  const criarDenuncia = useDenunciasStore((state) => state.criar);
 
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [isProtocolModalOpen, setIsProtocolModalOpen] = useState(false);
   const [dataToSubmit, setDataToSubmit] = useState<DenunciaFormData | null>(null);
   const [isPending, setIsPending] = useState(false);
-  const [generatedProtocol, setGeneratedProtocol] = useState("");
+  const [generatedProtocol, setGeneratedProtocol] = useState<string | null>(null);
   const [imagens, setImagens] = useState<string[]>([]);
+  const [processandoImagens, setProcessandoImagens] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files || []);
-    const remaining = 4 - imagens.length;
-    if (remaining <= 0) return;
-    const toProcess = files.slice(0, remaining);
-    toProcess.forEach((file) => {
-      if (!file.type.startsWith("image/")) return;
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        setImagens((prev) => [...prev, ev.target?.result as string].slice(0, 4));
-      };
-      reader.readAsDataURL(file);
-    });
-    if (e.target) e.target.value = "";
+    e.target.value = "";
+    const vagas = MAX_IMAGENS - imagens.length;
+    if (files.length > vagas) toast.error(`É possível anexar no máximo ${MAX_IMAGENS} fotos.`);
+
+    setProcessandoImagens(true);
+    for (const file of files.slice(0, vagas)) {
+      const { dataUrl, erro } = await prepararImagem(file);
+      if (erro !== undefined) toast.error(erro);
+      else setImagens((prev) => [...prev, dataUrl].slice(0, MAX_IMAGENS));
+    }
+    setProcessandoImagens(false);
   }
 
   function removeImage(idx: number) {
@@ -165,58 +158,21 @@ export function FormDenuncias() {
     if (!dataToSubmit) return;
     setIsPending(true);
 
-    try {
-      const anoAtual = new Date().getFullYear();
-      const hashAleatorio = Math.random().toString(36).substring(2, 10).toUpperCase().padStart(8, '0');
+    const { denuncia, error } = await criarDenuncia(montarPayloadDenuncia(dataToSubmit, imagens));
 
-      const generatedProtocolStr = `SOS-${anoAtual}-${hashAleatorio}`;
-      const denunciaData = {
-        tipoDenuncia: tipoLabels[dataToSubmit.tipoDenuncia] || dataToSubmit.tipoDenuncia,
-        identificacao: !dataToSubmit.isAnonima,
-        nomeDenunciante: !dataToSubmit.isAnonima ? "Anônimo" : (user?.name || "Anônimo"),
-        userId: user?.id,
-        bairroOcorrencia: dataToSubmit.bairro,
-        descricaoOcorrencia: dataToSubmit.descricao,
-        dataOcorrencia: new Date().toLocaleDateString("pt-BR"),
-        protocolo: generatedProtocolStr,
-        situacao: "Em andamento",
-        imagens: imagens.length > 0 ? imagens : undefined,
-      };
+    setIsPending(false);
+    setIsConfirmModalOpen(false);
 
-      const result = await createDenuncia(denunciaData);
-
-      if (result) {
-        setGeneratedProtocol(result.protocolo || generatedProtocolStr);
-        setIsConfirmModalOpen(false);
-        setDataToSubmit(null);
-
-        
-        await fetchDenuncias();
-
-        form.reset({
-          tipoDenuncia: "" as any,
-          isAnonima: true,
-          bairro: "",
-          descricao: "",
-          consentimento: false,
-        });
-
-        setTimeout(() => {
-          setIsProtocolModalOpen(true);
-        }, 300);
-
-        toast.success("Denúncia registrada com sucesso!");
-      } else {
-        toast.error("Ocorreu um problema ao registrar sua denúncia. Verifique os dados e tente novamente.");
-        setIsConfirmModalOpen(false);
-      }
-    } catch (error) {
-      toast.error("Não foi possível enviar sua denúncia. Verifique sua conexão com a internet.");
-      console.error(error);
-      setIsConfirmModalOpen(false);
-    } finally {
-      setIsPending(false);
+    if (!denuncia) {
+      toast.error(error || "Ocorreu um problema ao registrar sua denúncia. Tente novamente.");
+      return;
     }
+
+    setGeneratedProtocol(protocoloDaResposta(denuncia));
+    setDataToSubmit(null);
+    setImagens([]);
+    form.reset(VALORES_INICIAIS);
+    setTimeout(() => setIsProtocolModalOpen(true), 300);
   }
 
   function handleCloseModal() {
@@ -227,7 +183,7 @@ export function FormDenuncias() {
 
   function handleCloseProtocolModal() {
     setIsProtocolModalOpen(false);
-    setGeneratedProtocol("");
+    setGeneratedProtocol(null);
     router.push("/homepage-denunciante");
   }
 
@@ -254,20 +210,11 @@ export function FormDenuncias() {
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
-                      <SelectItem className="text-md" value="ANIMAL_SOLTO">Animal de Grande Porte Solto</SelectItem>
-                      <SelectItem className="text-md" value="BURACO_VIA">Buraco na Via</SelectItem>
-                      <SelectItem className="text-md" value="CALCADA_IRREGULAR">Calçada Irregular</SelectItem>
-                      <SelectItem className="text-md" value="LIXO">Descarte Irregular de Lixo</SelectItem>
-                      <SelectItem className="text-md" value="FALTA_AGUA">Falta D'Água</SelectItem>
-                      <SelectItem className="text-md" value="FOCO_DENGUE">Foco de Dengue / Água Parada</SelectItem>
-                      <SelectItem className="text-md" value="ILUMINACAO">Iluminação Pública</SelectItem>
-                      <SelectItem className="text-md" value="LIMPEZA_BUEIRO">Limpeza de Bueiro (Boca de Lobo)</SelectItem>
-                      <SelectItem className="text-md" value="MANUTENCAO_PARQUE">Manutenção de Parques e Praças</SelectItem>
-                      <SelectItem className="text-md" value="PODA_ARVORE">Poda de Árvore / Árvore Caída</SelectItem>
-                      <SelectItem className="text-md" value="POLUICAO_SONORA">Poluição Sonora (Comercial/Obras)</SelectItem>
-                      <SelectItem className="text-md" value="SINALIZACAO_DANIFICADA">Sinalização Danificada</SelectItem>
-                      <SelectItem className="text-md" value="TERRENO_BALDIO">Terreno Baldio Sujo</SelectItem>
-                      <SelectItem className="text-md" value="VAZAMENTO_AGUA">Vazamento de Água Potável</SelectItem>
+                      {TIPOS_ORDENADOS.map((tipo) => (
+                        <SelectItem key={tipo} className="text-md" value={tipo}>
+                          {tipo}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                   <FormMessage className="text-xs" />
@@ -355,37 +302,43 @@ export function FormDenuncias() {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/png,image/jpeg,image/webp,image/gif,image/heic,image/heif"
                 multiple
                 className="hidden"
+                aria-label="Selecionar fotos da ocorrência"
                 onChange={handleImageUpload}
               />
               <div className="flex flex-wrap gap-3">
                 {imagens.map((src, idx) => (
-                  <div key={idx} className="relative w-20 h-20 rounded-lg overflow-hidden border border-stone-200 group">
-                    <img src={src} alt={`Foto ${idx + 1}`} className="w-full h-full object-cover" />
+                  <div key={idx} className="relative w-20 h-20">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- prévia em data URL */}
+                    <img src={src} alt={`Foto ${idx + 1}`} className="w-full h-full object-cover rounded-lg border border-stone-200" />
                     <button
                       type="button"
                       onClick={() => removeImage(idx)}
-                      className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity"
+                      aria-label={`Remover foto ${idx + 1}`}
+                      title="Remover foto"
+                      className="absolute -top-2 -right-2 flex h-6 w-6 items-center justify-center rounded-full bg-stone-800 text-white shadow hover:bg-red-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-600 cursor-pointer"
                     >
-                      <X className="w-5 h-5 text-white" />
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                   </div>
                 ))}
-                {imagens.length < 4 && (
+                {imagens.length < MAX_IMAGENS && (
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="w-20 h-20 rounded-lg border-2 border-dashed border-stone-300 flex flex-col items-center justify-center gap-1 text-stone-400 hover:border-sky-400 hover:text-sky-500 transition-colors cursor-pointer"
+                    disabled={processandoImagens}
+                    aria-label={`Adicionar fotos (${imagens.length} de ${MAX_IMAGENS})`}
+                    className="w-20 h-20 rounded-lg border-2 border-dashed border-stone-300 flex flex-col items-center justify-center gap-1 text-stone-500 hover:border-sky-400 hover:text-sky-600 transition-colors cursor-pointer disabled:opacity-50"
                   >
-                    <ImagePlus className="w-5 h-5" />
-                    <span className="text-[10px]">{imagens.length}/4</span>
+                    <ImagePlus className="w-5 h-5" aria-hidden="true" />
+                    <span className="text-[10px]">{processandoImagens ? "..." : `${imagens.length}/${MAX_IMAGENS}`}</span>
                   </button>
                 )}
               </div>
-              <p className="text-xs text-stone-400">
-                Aceita JPG, PNG e WebP. Clique no preview para remover.
+              <p className="text-xs text-stone-500">
+                Aceita JPG, PNG, WebP e GIF. As fotos são reduzidas antes do envio.
               </p>
             </div>
 
@@ -415,6 +368,7 @@ export function FormDenuncias() {
               <Button
                 type="submit"
                 size="lg"
+                disabled={processandoImagens}
                 className="w-full md:w-auto px-12 cursor-pointer bg-sky-700 hover:bg-sky-800 text-white font-semibold"
               >
                 Enviar Denúncia
@@ -440,7 +394,11 @@ export function FormDenuncias() {
         onClose={handleCloseProtocolModal}
         onConfirm={handleCloseProtocolModal}
         title="Denúncia Registrada com Sucesso!"
-        description={`Sua denúncia foi encaminhada. Anote o número de protocolo para acompanhamento: ${generatedProtocol}`}
+        description={
+          generatedProtocol
+            ? `Sua denúncia foi encaminhada. Anote o número de protocolo para acompanhamento: ${generatedProtocol}`
+            : "Sua denúncia foi encaminhada. Consulte o protocolo em Minhas Denúncias."
+        }
       />
     </>
   );

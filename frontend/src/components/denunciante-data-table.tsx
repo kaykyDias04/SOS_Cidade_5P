@@ -34,38 +34,12 @@ import {
 import { DropdownHeaderTable } from "./dropdown-header-table";
 import { ArrowUpDown, ArrowDown, ArrowUp, Search } from "lucide-react";
 import { DescriptionCell } from "./description-cell";
+import type { Denuncia } from "@/src/lib/api";
+import { formatarDataBr } from "@/src/lib/datas.mjs";
+import { normalizarSituacao } from "@/src/lib/denuncia.mjs";
+import { classeBadgeSituacao, classeBadgeTipo } from "@/src/lib/estilos-denuncia";
 
-const tipoDenunciaConfig: Record<string, string> = {
-  "alagamento / esgoto": "text-cyan-700 bg-white border-cyan-600 hover:bg-cyan-600/20",
-  "assalto / violencia": "text-red-700 bg-white border-red-600 hover:bg-red-600/20",
-  "assalto / violência": "text-red-700 bg-white border-red-600 hover:bg-red-600/20",
-  "buraco na via": "text-orange-700 bg-white border-orange-600 hover:bg-orange-600/20",
-  "descarte irregular de lixo": "text-green-700 bg-white border-green-600 hover:bg-green-600/20",
-  "iluminacao publica": "text-yellow-700 bg-white border-yellow-500 hover:bg-yellow-500/20",
-  "iluminação pública": "text-yellow-700 bg-white border-yellow-500 hover:bg-yellow-500/20",
-  "outro": "text-gray-600 bg-white border-gray-500 hover:bg-gray-500/20",
-  "problema de transito": "text-blue-700 bg-white border-blue-600 hover:bg-blue-600/20",
-  "problema de trânsito": "text-blue-700 bg-white border-blue-600 hover:bg-blue-600/20",
-  "vandalismo": "text-purple-700 bg-white border-purple-600 hover:bg-purple-600/20",
-};
-
-export type DenunciaRow = {
-  id?: number;
-  tipoDenuncia: string;
-  identificacao: boolean;
-  nomeDenunciante: string;
-  bairroOcorrencia: string;
-  descricaoOcorrencia: string;
-  dataOcorrencia: string;
-  protocolo: string;
-  situacao: string;
-  imagens?: string[] | null;
-};
-
-const situacaoConfig: Record<string, string> = {
-  "em andamento": "text-orange-700 bg-orange-50 border-orange-300",
-  "finalizada": "text-green-700 bg-green-50 border-green-300",
-};
+export type DenunciaRow = Denuncia;
 
 const columns: ColumnDef<DenunciaRow>[] = [
   {
@@ -73,26 +47,18 @@ const columns: ColumnDef<DenunciaRow>[] = [
     header: ({ column }) => (
       <DropdownHeaderTable column={column} title="Tipo" />
     ),
-    cell: ({ row }) => {
-      const tipoNorm = row.original.tipoDenuncia
-        .toLowerCase()
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "");
-      const styleClasses =
-        tipoDenunciaConfig[row.original.tipoDenuncia.toLowerCase()] ||
-        tipoDenunciaConfig[tipoNorm] ||
-        tipoDenunciaConfig["outro"];
-      return (
-        <Badge className={`px-3 py-1 text-sm font-medium border rounded-full transition-colors ${styleClasses}`}>
-          {row.original.tipoDenuncia}
-        </Badge>
-      );
-    },
+    cell: ({ row }) => (
+      <Badge className={`px-3 py-1 text-sm font-medium border rounded-full ${classeBadgeTipo(row.original.tipoDenuncia)}`}>
+        {row.original.tipoDenuncia}
+      </Badge>
+    ),
+    filterFn: (row, id, value) => value.includes(row.getValue(id)),
     size: 60,
   },
   {
     accessorKey: "dataOcorrencia",
     header: "Data",
+    cell: ({ row }) => formatarDataBr(row.original.dataOcorrencia),
     size: 50,
   },
   {
@@ -127,15 +93,11 @@ const columns: ColumnDef<DenunciaRow>[] = [
   {
     accessorKey: "situacao",
     header: "Situação",
-    cell: ({ row }) => {
-      const s = row.original.situacao.toLowerCase();
-      const style = situacaoConfig[s] || "text-gray-600 bg-gray-50 border-gray-300";
-      return (
-        <Badge className={`px-3 py-1 text-sm font-medium border rounded-full ${style}`}>
-          {row.original.situacao}
-        </Badge>
-      );
-    },
+    cell: ({ row }) => (
+      <Badge className={`px-3 py-1 text-sm font-medium border rounded-full ${classeBadgeSituacao(row.original.situacao)}`}>
+        {normalizarSituacao(row.original.situacao)}
+      </Badge>
+    ),
     size: 50,
   },
 ];
@@ -159,15 +121,11 @@ export function DenuncianteDenunciasDataTable({ data }: { readonly data: Denunci
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = React.useState("");
   const [pagination, setPagination] = React.useState({ pageIndex: 0, pageSize: 6 });
-  const [localData, setLocalData] = React.useState<DenunciaRow[]>(data);
-
-  React.useEffect(() => {
-    setLocalData(data);
-  }, [data]);
 
   const table = useReactTable({
-    data: localData,
+    data,
     columns,
+    getRowId: (row) => String(row.id),
     state: { sorting, columnVisibility, rowSelection, columnFilters, pagination, globalFilter },
     enableRowSelection: true,
     onRowSelectionChange: setRowSelection,

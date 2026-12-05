@@ -21,106 +21,245 @@
       "cookieAuth": {
         "type": "apiKey",
         "in": "cookie",
-        "name": "token"
+        "name": "authToken"
       }
     },
     "schemas": {
       "User": {
         "type": "object",
         "properties": {
-          "id": { "type": "integer" },
-          "email": { "type": "string" },
-          "name": { "type": "string" },
-          "role": { "type": "string", "enum": ["DENUNCIANTE", "GESTOR"] },
-          "createdAt": { "type": "string", "format": "date-time" },
-          "updatedAt": { "type": "string", "format": "date-time" }
+          "id": {
+            "type": "integer"
+          },
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "DENUNCIANTE",
+              "GESTOR"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       },
       "Denuncia": {
         "type": "object",
         "properties": {
-          "id": { "type": "integer" },
-          "tipoDenuncia": { "type": "string" },
-          "identificacao": { "type": "boolean" },
-          "nomeDenunciante": { "type": "string" },
-          "userId": { "type": "integer", "nullable": true },
-          "bairroOcorrencia": { "type": "string" },
-          "descricaoOcorrencia": { "type": "string" },
-          "dataOcorrencia": { "type": "string" },
-          "protocolo": { "type": "string" },
-          "situacao": { "type": "string" },
+          "id": {
+            "type": "integer"
+          },
+          "tipoDenuncia": {
+            "type": "string"
+          },
+          "identificacao": {
+            "type": "boolean"
+          },
+          "nomeDenunciante": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "integer",
+            "nullable": true
+          },
+          "bairroOcorrencia": {
+            "type": "string"
+          },
+          "descricaoOcorrencia": {
+            "type": "string"
+          },
+          "dataOcorrencia": {
+            "type": "string"
+          },
+          "protocolo": {
+            "type": "string"
+          },
+          "situacao": {
+            "type": "string"
+          },
           "imagens": {
             "type": "array",
-            "items": { "type": "string" },
+            "items": {
+              "type": "string"
+            },
             "description": "Lista de URLs ou base64 das imagens (máximo 4)",
-            "example": ["data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="]
+            "example": [
+              "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+            ]
           },
-          "createdAt": { "type": "string", "format": "date-time" },
-          "updatedAt": { "type": "string", "format": "date-time" }
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       },
       "ClimaRegistro": {
         "type": "object",
         "properties": {
-          "data": { "type": "string", "format": "date", "example": "2026-04-03" },
-          "cidade": { "type": "string", "example": "recife" },
-          "tempMaxC": { "type": "number", "nullable": true },
-          "tempMinC": { "type": "number", "nullable": true },
-          "tempMediaC": { "type": "number", "nullable": true },
-          "precipitacaoMm": { "type": "number", "nullable": true },
-          "ventoMaxKmh": { "type": "number", "nullable": true },
-          "dataExtracao": { "type": "string", "format": "date-time", "nullable": true }
+          "data": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-04-03"
+          },
+          "cidade": {
+            "type": "string",
+            "example": "recife"
+          },
+          "tempMaxC": {
+            "type": "number",
+            "nullable": true
+          },
+          "tempMinC": {
+            "type": "number",
+            "nullable": true
+          },
+          "tempMediaC": {
+            "type": "number",
+            "nullable": true
+          },
+          "precipitacaoMm": {
+            "type": "number",
+            "nullable": true
+          },
+          "ventoMaxKmh": {
+            "type": "number",
+            "nullable": true
+          },
+          "dataExtracao": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
         }
       },
       "ClimaHistoricoResponse": {
         "type": "object",
         "properties": {
-          "empty": { "type": "boolean" },
+          "empty": {
+            "type": "boolean"
+          },
           "meta": {
             "type": "object",
             "properties": {
-              "cidade": { "type": "string" },
-              "totalRegistros": { "type": "integer" },
-              "dataInicio": { "type": "string", "nullable": true },
-              "dataFim": { "type": "string", "nullable": true },
-              "ultimaCarga": { "type": "string", "nullable": true },
-              "fonte": { "type": "string" }
+              "cidade": {
+                "type": "string"
+              },
+              "totalRegistros": {
+                "type": "integer"
+              },
+              "dataInicio": {
+                "type": "string",
+                "nullable": true
+              },
+              "dataFim": {
+                "type": "string",
+                "nullable": true
+              },
+              "ultimaCarga": {
+                "type": "string",
+                "nullable": true
+              },
+              "fonte": {
+                "type": "string"
+              }
             }
           },
           "dados": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/ClimaRegistro" }
+            "items": {
+              "$ref": "#/components/schemas/ClimaRegistro"
+            }
           }
         }
       },
       "ClimaResumoResponse": {
         "type": "object",
         "properties": {
-          "empty": { "type": "boolean" },
+          "empty": {
+            "type": "boolean"
+          },
           "meta": {
             "type": "object",
             "properties": {
-              "cidade": { "type": "string" },
-              "totalDias": { "type": "integer" },
-              "dataInicio": { "type": "string", "nullable": true },
-              "dataFim": { "type": "string", "nullable": true },
-              "ultimaCarga": { "type": "string", "nullable": true },
-              "fonte": { "type": "string" }
+              "cidade": {
+                "type": "string"
+              },
+              "totalDias": {
+                "type": "integer"
+              },
+              "dataInicio": {
+                "type": "string",
+                "nullable": true
+              },
+              "dataFim": {
+                "type": "string",
+                "nullable": true
+              },
+              "ultimaCarga": {
+                "type": "string",
+                "nullable": true
+              },
+              "fonte": {
+                "type": "string"
+              }
             }
           },
           "kpis": {
             "type": "object",
             "properties": {
-              "precipitacaoTotalMm": { "type": "number", "nullable": true },
-              "precipitacaoMediaDiaMm": { "type": "number", "nullable": true },
-              "precipitacaoMaxDiaMm": { "type": "number", "nullable": true },
-              "diasChuvosos": { "type": "integer" },
-              "diasAlertaChuva": { "type": "integer" },
-              "tempMediaC": { "type": "number", "nullable": true },
-              "tempMaxAbsolutaC": { "type": "number", "nullable": true },
-              "tempMinAbsolutaC": { "type": "number", "nullable": true },
-              "ventoMaxKmh": { "type": "number", "nullable": true },
-              "ultimoRegistro": { "type": "object", "nullable": true }
+              "precipitacaoTotalMm": {
+                "type": "number",
+                "nullable": true
+              },
+              "precipitacaoMediaDiaMm": {
+                "type": "number",
+                "nullable": true
+              },
+              "precipitacaoMaxDiaMm": {
+                "type": "number",
+                "nullable": true
+              },
+              "diasChuvosos": {
+                "type": "integer"
+              },
+              "diasAlertaChuva": {
+                "type": "integer"
+              },
+              "tempMediaC": {
+                "type": "number",
+                "nullable": true
+              },
+              "tempMaxAbsolutaC": {
+                "type": "number",
+                "nullable": true
+              },
+              "tempMinAbsolutaC": {
+                "type": "number",
+                "nullable": true
+              },
+              "ventoMaxKmh": {
+                "type": "number",
+                "nullable": true
+              },
+              "ultimoRegistro": {
+                "type": "object",
+                "nullable": true
+              }
             }
           }
         }
@@ -128,25 +267,68 @@
       "ClimaCorrelacaoResponse": {
         "type": "object",
         "properties": {
-          "empty": { "type": "boolean" },
-          "meta": { "type": "object" },
-          "resumo": { "type": "object" },
-          "serieDiaria": { "type": "array", "items": { "type": "object" } },
-          "topTiposEmChuva": { "type": "array", "items": { "type": "object" } },
-          "topBairrosEmChuva": { "type": "array", "items": { "type": "object" } }
+          "empty": {
+            "type": "boolean"
+          },
+          "meta": {
+            "type": "object"
+          },
+          "resumo": {
+            "type": "object"
+          },
+          "serieDiaria": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "topTiposEmChuva": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "topBairrosEmChuva": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
         }
       },
       "ClimaPerguntarResponse": {
         "type": "object",
         "properties": {
-          "pergunta": { "type": "string" },
-          "resposta": { "type": "string" },
-          "sql": { "type": "string" },
-          "colunas": { "type": "array", "items": { "type": "string" } },
-          "linhas": { "type": "array", "items": { "type": "object" } },
-          "totalLinhasRetornadas": { "type": "integer" },
-          "truncado": { "type": "boolean" },
-          "modelo": { "type": "string" }
+          "pergunta": {
+            "type": "string"
+          },
+          "resposta": {
+            "type": "string"
+          },
+          "sql": {
+            "type": "string"
+          },
+          "colunas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "linhas": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "totalLinhasRetornadas": {
+            "type": "integer"
+          },
+          "truncado": {
+            "type": "boolean"
+          },
+          "modelo": {
+            "type": "string"
+          }
         }
       }
     }
@@ -163,7 +345,9 @@
     "/auth/login": {
       "post": {
         "summary": "Autenticar usuário",
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "security": [],
         "requestBody": {
           "required": true,
@@ -172,10 +356,17 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "email": { "type": "string" },
-                  "password": { "type": "string" }
+                  "email": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
                 },
-                "required": ["email", "password"]
+                "required": [
+                  "email",
+                  "password"
+                ]
               }
             }
           }
@@ -188,8 +379,12 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "user": { "$ref": "#/components/schemas/User" },
-                    "token": { "type": "string" }
+                    "user": {
+                      "$ref": "#/components/schemas/User"
+                    },
+                    "token": {
+                      "type": "string"
+                    }
                   }
                 }
               }
@@ -204,7 +399,9 @@
     "/auth/logout": {
       "post": {
         "summary": "Sair da aplicação (limpar cookie)",
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "security": [],
         "responses": {
           "200": {
@@ -216,7 +413,9 @@
     "/users": {
       "post": {
         "summary": "Criar um novo usuário",
-        "tags": ["Users"],
+        "tags": [
+          "Users"
+        ],
         "security": [],
         "requestBody": {
           "required": true,
@@ -225,12 +424,28 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "email": { "type": "string" },
-                  "name": { "type": "string" },
-                  "password": { "type": "string" },
-                  "role": { "type": "string", "enum": ["DENUNCIANTE", "GESTOR"] }
+                  "email": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "DENUNCIANTE",
+                      "GESTOR"
+                    ]
+                  }
                 },
-                "required": ["email", "name", "password"]
+                "required": [
+                  "email",
+                  "name",
+                  "password"
+                ]
               }
             }
           }
@@ -250,12 +465,20 @@
       },
       "get": {
         "summary": "Listar usuários por cargo",
-        "tags": ["Users"],
+        "tags": [
+          "Users"
+        ],
         "parameters": [
           {
             "name": "role",
             "in": "query",
-            "schema": { "type": "string", "enum": ["DENUNCIANTE", "GESTOR"] },
+            "schema": {
+              "type": "string",
+              "enum": [
+                "DENUNCIANTE",
+                "GESTOR"
+              ]
+            },
             "description": "Filtrar por cargo"
           }
         ],
@@ -266,7 +489,9 @@
               "application/json": {
                 "schema": {
                   "type": "array",
-                  "items": { "$ref": "#/components/schemas/User" }
+                  "items": {
+                    "$ref": "#/components/schemas/User"
+                  }
                 }
               }
             }
@@ -277,13 +502,17 @@
     "/users/{id}": {
       "delete": {
         "summary": "Deletar um usuário",
-        "tags": ["Users"],
+        "tags": [
+          "Users"
+        ],
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "schema": { "type": "integer" }
+            "schema": {
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -294,8 +523,12 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "success": { "type": "boolean" },
-                    "message": { "type": "string" }
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
                   }
                 }
               }
@@ -307,19 +540,63 @@
     "/denuncias": {
       "get": {
         "summary": "Listar denúncias com paginação",
-        "tags": ["Denuncias"],
+        "tags": [
+          "Denuncias"
+        ],
         "parameters": [
           {
             "name": "_page",
             "in": "query",
-            "schema": { "type": "integer", "default": 1 },
+            "schema": {
+              "type": "integer",
+              "default": 1
+            },
             "description": "Número da página"
           },
           {
             "name": "_limit",
             "in": "query",
-            "schema": { "type": "integer", "default": 50 },
+            "schema": {
+              "type": "integer",
+              "default": 50
+            },
             "description": "Quantidade de itens por página"
+          },
+          {
+            "name": "_imagens",
+            "in": "query",
+            "required": false,
+            "description": "0 omite as imagens",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tipoDenuncia",
+            "in": "query",
+            "required": false,
+            "description": "Filtro exato, sem diferenciar maiúsculas",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "bairroOcorrencia",
+            "in": "query",
+            "required": false,
+            "description": "Filtro exato, sem diferenciar maiúsculas",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "situacao",
+            "in": "query",
+            "required": false,
+            "description": "Em Andamento ou Finalizada",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -332,14 +609,22 @@
                   "properties": {
                     "data": {
                       "type": "array",
-                      "items": { "$ref": "#/components/schemas/Denuncia" }
+                      "items": {
+                        "$ref": "#/components/schemas/Denuncia"
+                      }
                     },
                     "meta": {
                       "type": "object",
                       "properties": {
-                        "total": { "type": "integer" },
-                        "page": { "type": "integer" },
-                        "limit": { "type": "integer" }
+                        "total": {
+                          "type": "integer"
+                        },
+                        "page": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        }
                       }
                     }
                   }
@@ -351,7 +636,9 @@
       },
       "post": {
         "summary": "Criar uma nova denúncia",
-        "tags": ["Denuncias"],
+        "tags": [
+          "Denuncias"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -359,18 +646,38 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "tipoDenuncia": { "type": "string" },
-                  "identificacao": { "type": "boolean" },
-                  "bairroOcorrencia": { "type": "string" },
-                  "descricaoOcorrencia": { "type": "string" },
-                  "dataOcorrencia": { "type": "string" },
+                  "tipoDenuncia": {
+                    "type": "string"
+                  },
+                  "identificacao": {
+                    "type": "boolean"
+                  },
+                  "bairroOcorrencia": {
+                    "type": "string"
+                  },
+                  "descricaoOcorrencia": {
+                    "type": "string"
+                  },
+                  "dataOcorrencia": {
+                    "type": "string"
+                  },
                   "imagens": {
                     "type": "array",
-                    "items": { "type": "string" },
-                    "example": ["data:image/png;base64,..."]
+                    "items": {
+                      "type": "string"
+                    },
+                    "example": [
+                      "data:image/png;base64,..."
+                    ]
                   }
                 },
-                "required": ["tipoDenuncia", "identificacao", "bairroOcorrencia", "descricaoOcorrencia", "dataOcorrencia"]
+                "required": [
+                  "tipoDenuncia",
+                  "identificacao",
+                  "bairroOcorrencia",
+                  "descricaoOcorrencia",
+                  "dataOcorrencia"
+                ]
               }
             }
           }
@@ -386,19 +693,24 @@
               }
             }
           }
-        }
+        },
+        "description": "Somente DENUNCIANTE. Protocolo, situação, datas de registro e nome são definidos pelo servidor. dataOcorrencia: AAAA-MM-DD. Até 4 imagens em data URL, 5 MB cada."
       }
     },
     "/denuncias/{id}": {
       "get": {
         "summary": "Buscar denúncia por ID",
-        "tags": ["Denuncias"],
+        "tags": [
+          "Denuncias"
+        ],
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "schema": { "type": "integer" }
+            "schema": {
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -415,17 +727,22 @@
           "404": {
             "description": "Denúncia não encontrada"
           }
-        }
+        },
+        "description": "Visível para gestores e para o autor; os demais recebem 404."
       },
       "patch": {
         "summary": "Atualizar uma denúncia",
-        "tags": ["Denuncias"],
+        "tags": [
+          "Denuncias"
+        ],
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "schema": { "type": "integer" }
+            "schema": {
+              "type": "integer"
+            }
           }
         ],
         "requestBody": {
@@ -435,10 +752,14 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "situacao": { "type": "string" },
+                  "situacao": {
+                    "type": "string"
+                  },
                   "imagens": {
                     "type": "array",
-                    "items": { "type": "string" }
+                    "items": {
+                      "type": "string"
+                    }
                   }
                 }
               }
@@ -453,13 +774,17 @@
       },
       "delete": {
         "summary": "Deletar uma denúncia",
-        "tags": ["Denuncias"],
+        "tags": [
+          "Denuncias"
+        ],
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "schema": { "type": "integer" }
+            "schema": {
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -472,93 +797,255 @@
     "/clima/historico": {
       "get": {
         "summary": "Listar série histórica climática de Recife (NeonDB)",
-        "tags": ["Clima"],
+        "tags": [
+          "Clima"
+        ],
         "parameters": [
-          { "name": "dataInicio", "in": "query", "schema": { "type": "string", "format": "date" } },
-          { "name": "dataFim", "in": "query", "schema": { "type": "string", "format": "date" } },
-          { "name": "cidade", "in": "query", "schema": { "type": "string", "default": "recife" } },
-          { "name": "chuva", "in": "query", "schema": { "type": "string", "enum": ["todos", "chuvosos", "secos", "alerta"] } },
-          { "name": "limiarAlertaMm", "in": "query", "schema": { "type": "number", "default": 20 } },
-          { "name": "tempMin", "in": "query", "schema": { "type": "number" } },
-          { "name": "tempMax", "in": "query", "schema": { "type": "number" } }
+          {
+            "name": "dataInicio",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "dataFim",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "cidade",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "default": "recife"
+            }
+          },
+          {
+            "name": "chuva",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "todos",
+                "chuvosos",
+                "secos",
+                "alerta"
+              ]
+            }
+          },
+          {
+            "name": "limiarAlertaMm",
+            "in": "query",
+            "schema": {
+              "type": "number",
+              "default": 20
+            }
+          },
+          {
+            "name": "tempMin",
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "tempMax",
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
         ],
         "responses": {
           "200": {
             "description": "Série histórica climática (ou empty: true quando sem dados)",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ClimaHistoricoResponse" }
+                "schema": {
+                  "$ref": "#/components/schemas/ClimaHistoricoResponse"
+                }
               }
             }
           },
-          "400": { "description": "Parâmetro de filtro inválido" },
-          "401": { "description": "Não autenticado" }
+          "400": {
+            "description": "Parâmetro de filtro inválido"
+          },
+          "401": {
+            "description": "Não autenticado"
+          }
         }
       }
     },
     "/clima/resumo": {
       "get": {
         "summary": "Obter KPIs climáticos consolidados do período",
-        "tags": ["Clima"],
+        "tags": [
+          "Clima"
+        ],
         "parameters": [
-          { "name": "dataInicio", "in": "query", "schema": { "type": "string", "format": "date" } },
-          { "name": "dataFim", "in": "query", "schema": { "type": "string", "format": "date" } },
-          { "name": "cidade", "in": "query", "schema": { "type": "string", "default": "recife" } },
-          { "name": "limiarAlertaMm", "in": "query", "schema": { "type": "number", "default": 20 } }
+          {
+            "name": "dataInicio",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "dataFim",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "cidade",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "default": "recife"
+            }
+          },
+          {
+            "name": "limiarAlertaMm",
+            "in": "query",
+            "schema": {
+              "type": "number",
+              "default": 20
+            }
+          }
         ],
         "responses": {
           "200": {
             "description": "Resumo climático consolidado",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ClimaResumoResponse" }
+                "schema": {
+                  "$ref": "#/components/schemas/ClimaResumoResponse"
+                }
               }
             }
           },
-          "401": { "description": "Não autenticado" }
+          "401": {
+            "description": "Não autenticado"
+          }
         }
       }
     },
     "/clima/correlacao": {
       "get": {
         "summary": "Correlação entre dados climáticos e volume/tipos de denúncias (GESTOR)",
-        "tags": ["Clima"],
+        "tags": [
+          "Clima"
+        ],
         "parameters": [
-          { "name": "dataInicio", "in": "query", "schema": { "type": "string", "format": "date" } },
-          { "name": "dataFim", "in": "query", "schema": { "type": "string", "format": "date" } },
-          { "name": "cidade", "in": "query", "schema": { "type": "string", "default": "recife" } },
-          { "name": "bairro", "in": "query", "schema": { "type": "string" } },
-          { "name": "tipoDenuncia", "in": "query", "schema": { "type": "string" } },
-          { "name": "limiarAlertaMm", "in": "query", "schema": { "type": "number", "default": 20 } },
-          { "name": "chuva", "in": "query", "schema": { "type": "string", "enum": ["todos", "chuvosos", "secos", "alerta"] } }
+          {
+            "name": "dataInicio",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "dataFim",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "cidade",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "default": "recife"
+            }
+          },
+          {
+            "name": "bairro",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tipoDenuncia",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limiarAlertaMm",
+            "in": "query",
+            "schema": {
+              "type": "number",
+              "default": 20
+            }
+          },
+          {
+            "name": "chuva",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "todos",
+                "chuvosos",
+                "secos",
+                "alerta"
+              ]
+            }
+          }
         ],
         "responses": {
           "200": {
             "description": "Série diária correlacionada, médias, Pearson e rankings",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ClimaCorrelacaoResponse" }
+                "schema": {
+                  "$ref": "#/components/schemas/ClimaCorrelacaoResponse"
+                }
               }
             }
           },
-          "401": { "description": "Não autenticado" },
-          "403": { "description": "Acesso restrito ao perfil GESTOR" }
+          "401": {
+            "description": "Não autenticado"
+          },
+          "403": {
+            "description": "Acesso restrito ao perfil GESTOR"
+          }
         }
       }
     },
     "/clima/perguntar": {
       "post": {
         "summary": "Assistente de dados climáticos em linguagem natural via Gemini + SQL read-only (GESTOR)",
-        "tags": ["Clima"],
+        "tags": [
+          "Clima"
+        ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["pergunta"],
+                "required": [
+                  "pergunta"
+                ],
                 "properties": {
-                  "pergunta": { "type": "string", "minLength": 3, "maxLength": 500 }
+                  "pergunta": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 500
+                  }
                 }
               }
             }
@@ -569,14 +1056,78 @@
             "description": "Resposta gerada a partir de consulta SELECT somente leitura validada",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ClimaPerguntarResponse" }
+                "schema": {
+                  "$ref": "#/components/schemas/ClimaPerguntarResponse"
+                }
               }
             }
           },
-          "400": { "description": "Pergunta inválida ou SQL bloqueado" },
-          "401": { "description": "Não autenticado" },
-          "403": { "description": "Acesso restrito ao perfil GESTOR" },
-          "503": { "description": "GEMINI_API_KEY não configurada no servidor" }
+          "400": {
+            "description": "Pergunta inválida ou SQL bloqueado"
+          },
+          "401": {
+            "description": "Não autenticado"
+          },
+          "403": {
+            "description": "Acesso restrito ao perfil GESTOR"
+          },
+          "503": {
+            "description": "GEMINI_API_KEY não configurada no servidor"
+          }
+        }
+      }
+    },
+    "/users/gestores": {
+      "post": {
+        "summary": "Cria uma conta de gestor (somente GESTOR)",
+        "tags": [
+          "Users"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "email",
+                  "password"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "email": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 6
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Gestor criado"
+          },
+          "400": {
+            "description": "Dados inválidos"
+          },
+          "403": {
+            "description": "Perfil sem permissão"
+          }
         }
       }
     }

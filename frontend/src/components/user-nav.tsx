@@ -10,26 +10,22 @@ import {
 } from "@/src/components/ui/dropdown-menu";
 import { Button } from "@/src/components/ui/button";
 import { useAuthStore } from "@/src/store/useAuthStore";
-import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 
 export function toTitleCase(str: string) {
   return str.replace(
     /\w\S*/g,
     function(txt) {
-      return txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase();
+      return txt.charAt(0).toUpperCase() + txt.slice(1).toLowerCase();
     }
   );
 }
 
 export function UserNav() {
   const { user, logout } = useAuthStore();
-  const router = useRouter();
 
-  if (!user) {
-    return null;
-  }
-
-  const username = (user.name || user.email || "").split("@")[0];
+  // Sem perfil salvo (armazenamento limpo) o menu continua permitindo sair.
+  const username = (user?.name || user?.email || "Minha conta").split("@")[0];
   const nameWithSpaces = username.replace(/\./g, " ");
   const fullName = toTitleCase(nameWithSpaces);
   const nameParts = fullName.split(" ");
@@ -38,8 +34,12 @@ export function UserNav() {
   const initials = `${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase();
 
   const handleLogout = async () => {
-    await logout();
-    router.replace("/login");
+    if (await logout()) {
+      // Recarga completa: nada do usuário anterior sobra em memória.
+      window.location.replace("/login");
+    } else {
+      toast.error("Não foi possível sair agora. Tente novamente.");
+    }
   };
 
   return (
@@ -78,7 +78,7 @@ export function UserNav() {
             <div className="grid flex-1 text-left text-sm leading-tight text-black">
               <span className="truncate font-medium">{fullName}</span>
               <span className="text-muted-foreground truncate text-xs">
-                {user.email || (user.role === 'GESTOR' ? 'Gestor' : 'Cidadão')}
+                {user?.email || (user?.role === 'GESTOR' ? 'Gestor' : '')}
               </span>
             </div>
           </div>

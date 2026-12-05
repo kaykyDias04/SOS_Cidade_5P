@@ -21,6 +21,11 @@ test.describe('Jornada do Gestor: login e acesso ao painel', () => {
 
     await expect(page).toHaveURL(/\/dashboard/);
     await expect(page.getByRole('heading', { name: 'Dashboard Interativo' })).toBeVisible();
+
+    // A sessão fica só no cookie HttpOnly definido pela API (via proxy /api).
+    const cookies = await page.context().cookies();
+    expect(cookies.find((c) => c.name === 'authToken')?.httpOnly).toBe(true);
+    expect(cookies.some((c) => c.name === 'userRole')).toBe(false);
   });
 
   test('CT-E2E-03: denunciante comum não deve conseguir acessar rota do gestor @smoke', async ({ page, request }) => {
@@ -45,5 +50,8 @@ test.describe('Jornada do Gestor: login e acesso ao painel', () => {
     // e o Dashboard do GESTOR nunca aparece.
     await expect(page).toHaveURL(/\/homepage-denunciante/);
     await expect(page.getByRole('heading', { name: 'Dashboard Interativo' })).not.toBeVisible({ timeout: 5_000 });
+
+    await page.goto('/gestores');
+    await expect(page).toHaveURL(/\/homepage-denunciante/);
   });
 });

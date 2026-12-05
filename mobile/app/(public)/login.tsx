@@ -49,7 +49,12 @@ export default function LoginScreen() {
         router.replace('/home');
       }
     } else {
-      Toast.show({ type: 'error', text1: 'Erro ao entrar', text2: 'Verifique suas credenciais' });
+      const credenciais = result.status === 400 || result.status === 401;
+      Toast.show({
+        type: 'error',
+        text1: 'Erro ao entrar',
+        text2: credenciais ? 'Verifique suas credenciais' : result.error,
+      });
     }
   };
 
@@ -114,7 +119,12 @@ export default function LoginScreen() {
                   onChangeText={(v) => { setPassword(v); setErrors((e) => ({ ...e, password: undefined })); }}
                   accessibilityLabel="Campo de senha"
                 />
-                <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeBtn}>
+                <TouchableOpacity
+                  onPress={() => setShowPassword(!showPassword)}
+                  style={styles.eyeBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                >
                   <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={18} color="#9ca3af" />
                 </TouchableOpacity>
               </View>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { GestoresDataTable } from "@/src/components/gestores-data-table";
 import { User, usersAPI } from "@/src/lib/api";
 import { DataTableSkeleton } from "@/src/components/data-table-skeleton";
@@ -10,26 +10,29 @@ export default function GestoresPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchGestores = async () => {
+  const carregar = useCallback(
+    () =>
+      usersAPI.list("GESTOR").then((response) => {
+        if (response.success && response.data) {
+          setData(response.data);
+          setError(null);
+        } else {
+          setError(response.error || "Erro ao carregar gestores.");
+        }
+        setLoading(false);
+      }),
+    []
+  );
+
+  const fetchGestores = () => {
     setLoading(true);
     setError(null);
-    try {
-      const response = await usersAPI.list("GESTOR");
-      if (response.success && response.data) {
-        setData(response.data);
-      } else {
-        setError(response.error || "Erro ao carregar gestores.");
-      }
-    } catch (err: any) {
-      setError(err.message || "Erro desconhecido ao carregar gestores.");
-    } finally {
-      setLoading(false);
-    }
+    void carregar();
   };
 
   useEffect(() => {
-    fetchGestores();
-  }, []);
+    void carregar();
+  }, [carregar]);
 
   if (loading) {
     return (

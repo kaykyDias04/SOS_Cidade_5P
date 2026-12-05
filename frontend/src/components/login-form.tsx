@@ -17,12 +17,12 @@ import {
 import { Input } from "@/src/components/ui/input";
 import { Button } from "@/src/components/ui/button";
 import { useAuthStore } from "@/src/store/useAuthStore";
+import { MENSAGENS, isEmailValido, isSenhaValida } from "@/src/lib/validation.mjs";
 
+// Mesmas regras de validateLoginForm (src/lib/validation.mjs).
 const formSchema = z.object({
-  email: z.string().email({ message: "Por favor, insira um email válido." }),
-  password: z
-    .string()
-    .min(6, { message: "A senha deve ter no mínimo 6 caracteres." }),
+  email: z.string().refine(isEmailValido, { message: MENSAGENS.email }),
+  password: z.string().refine(isSenhaValida, { message: MENSAGENS.senha }),
 });
 
 export const LoginForm = () => {
@@ -58,7 +58,7 @@ export const LoginForm = () => {
           toast.error(errorMsg || "Não foi possível realizar o login. Tente novamente.");
         }
       }
-    } catch (error) {
+    } catch {
       toast.error("Ocorreu um erro inesperado ao fazer login. Tente novamente mais tarde.");
     } finally {
       setIsLoading(false);

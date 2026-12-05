@@ -29,6 +29,6 @@
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts",
     "**/*.mts"
-, "../../S.O.S-escola-v2/src/pages/main.tsx"  ],
+  ],
   "exclude": ["node_modules"]
 }

@@ -13,6 +13,7 @@ import { usePathname } from "next/navigation";
 import { useDenuncias } from "@/src/hooks/useDenuncias";
 import { useAuthStore } from "@/src/store/useAuthStore";
 import { useMemo } from "react";
+import { SITUACAO, isFinalizada, normalizarSituacao } from "@/src/lib/denuncia.mjs";
 
 const items = [
   { title: "Início", url: "/homepage-denunciante" },
@@ -21,35 +22,29 @@ const items = [
 ];
 
 const getStatusColor = (situacao: string) => {
-  const s = situacao.toLowerCase();
-  if (s.includes("finalizada")) return "bg-green-500";
-  if (s.includes("andamento")) return "bg-orange-400";
+  if (isFinalizada(situacao)) return "bg-green-500";
+  if (normalizarSituacao(situacao) === SITUACAO.EM_ANDAMENTO) return "bg-orange-400";
   return "bg-blue-400";
 };
 
 export function AppSidebarDenunciante() {
   const pathname = usePathname();
   const { user } = useAuthStore();
-  const { denuncias, loading } = useDenuncias(1, 50);
+  const { denuncias, loading, error } = useDenuncias("minhas");
 
-  const denunciasRecentes = useMemo(() => {
-    return (denuncias || [])
-      .filter((d) => {
-
-        if (user?.id && (d as any).userId) {
-          return (d as any).userId === user.id;
-        }
-
-        return d.nomeDenunciante === user?.name;
-      })
-      .slice(0, 2)
-      .map((d) => ({
-        id: d.protocolo,
-        tipoDenuncia: d.tipoDenuncia,
-        status: d.situacao,
-        statusColor: getStatusColor(d.situacao),
-      }));
-  }, [denuncias, user]);
+  const denunciasRecentes = useMemo(
+    () =>
+      [...denuncias]
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 2)
+        .map((d) => ({
+          id: d.protocolo,
+          tipoDenuncia: d.tipoDenuncia,
+          status: normalizarSituacao(d.situacao),
+          statusColor: getStatusColor(d.situacao),
+        })),
+    [denuncias]
+  );
 
   return (
     <Sidebar className="bg-stone-100 p-6 flex flex-col">
@@ -112,7 +107,9 @@ export function AppSidebarDenunciante() {
                 </div>
               ))
             ) : (
-              <p className="text-center text-xs text-stone-500 py-2">Nenhuma denúncia registrada</p>
+              <p className="text-center text-xs text-stone-500 py-2">
+                {error ? "Não foi possível carregar" : "Nenhuma denúncia registrada"}
+              </p>
             )}
           </div>
         </div>

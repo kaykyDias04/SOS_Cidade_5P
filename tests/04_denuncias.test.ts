@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { mockPrisma, mockRedisMethods, resetMockDb } from './helpers/mockDb';
+import { addMockUser, mockPrisma, mockRedisMethods, resetMockDb } from './helpers/mockDb';
 import {
   generateDenuncianteToken,
   generateGestorToken,
@@ -330,6 +330,7 @@ describe('SUT API Tests - Módulo 04: Gestão de Denúncias e Ocorrências Urban
 
   describe('GET /denuncias/minhas - Histórico do Cidadão', () => {
     it('CT-DEN-20: Deve listar só as denúncias do próprio usuário, inclusive as anônimas', async () => {
+      addMockUser({ id: 50, email: 'outro@sos.com', name: 'Outro Cidadão', role: 'DENUNCIANTE' });
       const tokenOutroCidadao = generateDenuncianteToken({ id: 50, email: 'outro@sos.com' });
       await request(app)
         .post('/denuncias')

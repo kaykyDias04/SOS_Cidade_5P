@@ -1,36 +1,51 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# S.O.S Cidade — Web
 
-## Getting Started
+Aplicação Next.js (App Router) do S.O.S Cidade: área do denunciante e painel do gestor.
 
-First, run the development server:
+## Desenvolvimento
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm ci
+npm run dev        # http://localhost:3000, com a API em http://localhost:8000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Verificações
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm test                              # regras da aplicação (node:test)
+npm run lint
+npx tsc --noEmit --incremental false
+npm run build
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Comunicação com a API
 
-## Learn More
+O navegador chama apenas `/api/*`, na mesma origem do site, e o Next repassa a
+requisição (`rewrites` em `next.config.ts`).
 
-To learn more about Next.js, take a look at the following resources:
+| Variável | Uso |
+|---|---|
+| `API_PROXY_TARGET` | Destino do repasse (no Docker Compose, `http://api:8000`) |
+| `NEXT_PUBLIC_API_URL` | Usada se `API_PROXY_TARGET` não existir |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Sem nenhuma das duas, o destino é `http://localhost:8000`. O valor é gravado no
+`next build`; no Docker, passe como `--build-arg`.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+A API recebe o cabeçalho `Origin` do site: o endereço publicado do web precisa
+estar em `FRONTEND_URL` no backend.
 
-## Deploy on Vercel
+## Sessão
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- A sessão é o cookie `authToken`, `HttpOnly`, definido por `POST /auth/login`.
+  O JavaScript não o lê nem grava; o navegador guarda só o perfil para exibição.
+- O cookie é `Secure`: fora de `localhost`, o site precisa ser servido por HTTPS.
+- `src/middleware.ts` lê o papel no JWT apenas para decidir a navegação. A
+  autorização é feita pela API.
+- Resposta `401`, ou `403` com `X-Session-Invalid: 1`, encerra a sessão e volta
+  para `/login`.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Regras compartilhadas
+
+Tipos de denúncia, situações, datas e validações ficam em `src/lib/*.mjs`, que é
+o que os testes em `tests/` executam. Os rótulos de tipo de denúncia precisam ser
+os mesmos do aplicativo mobile.

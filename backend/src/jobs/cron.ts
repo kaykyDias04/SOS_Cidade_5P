@@ -12,7 +12,7 @@ export const startCronJobs = () => {
 
   
   cron.schedule('0 0 * * *', async () => {
-    console.log('[CRON] Consolidating daily metrics...');
+    console.log('[CRON] Contando denúncias recentes...');
     const count = await prisma.denuncia.count({
       where: {
         createdAt: {
@@ -20,6 +20,6 @@ export const startCronJobs = () => {
         }
       }
     });
-    console.log(`[CRON] Total denuncias created yesterday: ${count}`);
+    console.log(`[CRON] Denúncias criadas desde o início de ontem: ${count}`);
   });
 };

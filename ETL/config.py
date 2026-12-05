@@ -40,6 +40,36 @@ def load_env_files(
     load_dotenv(override=False)
 
 
+# Parâmetros de conexão do Prisma que o libpq (psycopg/psycopg2) recusa como opção inválida.
+_PARAMETROS_FORA_DO_LIBPQ: frozenset[str] = frozenset(
+    {
+        "pgbouncer",
+        "connection_limit",
+        "pool_timeout",
+        "socket_timeout",
+        "schema",
+        "sslaccept",
+        "sslidentity",
+        "statement_cache_size",
+        "max_connection_lifetime",
+        "max_idle_connection_lifetime",
+    }
+)
+
+
+def _remover_parametros_fora_do_libpq(url: str) -> str:
+    """Retira da query string os parâmetros exclusivos do Prisma, sem recodificar o restante."""
+    base, separador, query = url.partition("?")
+    if not separador:
+        return url
+    mantidos = [
+        item
+        for item in query.split("&")
+        if item and item.partition("=")[0].lower() not in _PARAMETROS_FORA_DO_LIBPQ
+    ]
+    return f"{base}?{'&'.join(mantidos)}" if mantidos else base
+
+
 def normalize_sqlalchemy_neon_url(raw_url: str | None) -> str | None:
     """Normaliza a URL PostgreSQL para SQLAlchemy + driver `psycopg` (v3).
 
@@ -51,6 +81,8 @@ def normalize_sqlalchemy_neon_url(raw_url: str | None) -> str | None:
     url = raw_url.strip()
     if not url:
         return None
+    if url.startswith("postgres"):
+        url = _remover_parametros_fora_do_libpq(url)
     if url.startswith("postgres://"):
         return "postgresql+psycopg://" + url[len("postgres://") :]
     if url.startswith("postgresql://"):
@@ -65,10 +97,18 @@ def normalize_psycopg2_neon_url(raw_url: str | None) -> str | None:
     url = raw_url.strip()
     if not url:
         return None
+    if url.startswith("postgres"):
+        url = _remover_parametros_fora_do_libpq(url)
     for prefix in ("postgres://", "postgresql+psycopg://", "postgresql+psycopg2://"):
         if url.startswith(prefix):
             return "postgresql://" + url[len(prefix) :]
     return url
+
+
+def resolver_url_mcp(url_principal: str | None) -> str | None:
+    """URL das consultas do MCP: `AI_DATABASE_URL` (papel somente leitura) tem prioridade."""
+    dedicada = (os.getenv("AI_DATABASE_URL") or "").strip()
+    return normalize_psycopg2_neon_url(dedicada or url_principal)
 
 
 def _parse_int_env(name: str, default: int, minimum: int = 0) -> int:
@@ -157,6 +197,7 @@ MONGO_COLLECTION: str = os.getenv("MONGO_COLLECTION", "ClimaBrasil")
 _RAW_NEON_URL: str | None = os.getenv("NEON_DATABASE_URL") or os.getenv("DATABASE_URL")
 NEON_DATABASE_URL: str | None = normalize_sqlalchemy_neon_url(_RAW_NEON_URL)
 NEON_PSYCOPG2_URL: str | None = normalize_psycopg2_neon_url(_RAW_NEON_URL)
+MCP_DATABASE_URL: str | None = resolver_url_mcp(_RAW_NEON_URL)
 NEON_TABLE: str = os.getenv("NEON_TABLE", "clima_historico")
 
 ETL_CIDADE: str = os.getenv("ETL_CIDADE", "recife").strip().lower() or "recife"

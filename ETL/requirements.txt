@@ -1,9 +1,10 @@
-requests
-pandas
-pymongo[srv]
-python-dotenv
-sqlalchemy
-psycopg[binary]
-prefect
-streamlit
-tzdata
+# Versões validadas em ETL/.venv (Python 3.14, o mesmo do job python-testes no CI).
+requests==2.34.2
+pandas==3.1.0
+pymongo[srv]==4.19.0
+python-dotenv==1.2.4
+sqlalchemy==2.1.6
+psycopg[binary]==3.3.6
+prefect==3.9.0
+streamlit==1.68.0
+tzdata==2026.5

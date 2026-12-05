@@ -1,24 +1,24 @@
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import { senhaDeSeed } from '../src/config/senha-seed';
 
 const prisma = new PrismaClient();
 
 const gestores = [
   {
     name: 'Gestor Teste 1',
-    email: 'gestor1.teste@soscidade.com',
-    password: 'Teste@123'
+    email: 'gestor1.teste@soscidade.com'
   },
   {
     name: 'Gestor Teste 2',
-    email: 'gestor2.teste@soscidade.com',
-    password: 'Teste@123'
+    email: 'gestor2.teste@soscidade.com'
   }
 ];
 
 async function main() {
+  const password = await bcrypt.hash(senhaDeSeed('SEED_GESTOR_SENHA', 'Teste@123'), 10);
+
   for (const gestor of gestores) {
-    const password = await bcrypt.hash(gestor.password, 10);
 
     await prisma.user.upsert({
       where: { email: gestor.email },

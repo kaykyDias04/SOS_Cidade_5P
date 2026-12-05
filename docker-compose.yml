@@ -1,22 +1,29 @@
+# Ambiente LOCAL de desenvolvimento. Os valores padrão abaixo são públicos:
+# não use este arquivo para publicar o sistema.
 services:
   db:
     image: postgres:15
     container_name: sos-cidade-db
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
       POSTGRES_DB: soscidade
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d soscidade"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
     restart: unless-stopped
 
   redis:
     image: redis:7-alpine
     container_name: sos-cidade-redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     restart: unless-stopped
 
   api:
@@ -28,13 +35,15 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - DATABASE_URL=postgresql://postgres:password@db:5432/soscidade?schema=public
-      - DIRECT_URL=postgresql://postgres:password@db:5432/soscidade?schema=public
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-password}@db:5432/soscidade?schema=public
+      - DIRECT_URL=postgresql://postgres:${POSTGRES_PASSWORD:-password}@db:5432/soscidade?schema=public
       - REDIS_URL=redis://redis:6379
-      - JWT_SECRET=supersecret123
-      - DATA_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      - JWT_SECRET=${JWT_SECRET:-somente-desenvolvimento-local}
+      - DATA_ENCRYPTION_KEY=${DATA_ENCRYPTION_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
+      - AI_DATABASE_URL=${AI_DATABASE_URL:-}
+      - NODE_ENV=development
       - PORT=8000
       - WATCHPACK_POLLING=true
       - CHOKIDAR_USEPOLLING=true
@@ -42,8 +51,10 @@ services:
       - ./backend:/app
       - /app/node_modules
     depends_on:
-      - db
-      - redis
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
     restart: unless-stopped
 
   web:
@@ -55,7 +66,8 @@ services:
     ports:
       - "3000:3000"
     environment:
-      - NEXT_PUBLIC_API_URL=http://localhost:8000
+      # O navegador chama /api no próprio site; o Next repassa para a API pela rede do Compose.
+      - API_PROXY_TARGET=http://api:8000
       - WATCHPACK_POLLING=true
       - CHOKIDAR_USEPOLLING=true
     volumes:

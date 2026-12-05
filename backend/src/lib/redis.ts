@@ -53,7 +53,15 @@ export async function redisDel(...keys: string[]): Promise<void> {
 export async function redisKeys(pattern: string): Promise<string[]> {
   if (!redis) return [];
   try {
-    return await redis.keys(pattern);
+    // SCAN percorre em lotes; KEYS travaria o Redis enquanto varre tudo.
+    const encontradas: string[] = [];
+    let cursor = '0';
+    do {
+      const [proximo, lote] = await redis.scan(cursor, 'MATCH', pattern, 'COUNT', 200);
+      cursor = proximo;
+      encontradas.push(...lote);
+    } while (cursor !== '0');
+    return encontradas;
   } catch {
     return [];
   }

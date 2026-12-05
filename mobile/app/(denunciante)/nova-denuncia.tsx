@@ -17,18 +17,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import Toast from 'react-native-toast-message';
-import { useAuthStore } from '@/store/useAuthStore';
 import { useDenunciasStore } from '@/store/useDenunciasStore';
-
-const TIPOS_DENUNCIA = [
-  'Foco de Dengue',
-  'Iluminação Pública',
-  "Falta D'água",
-  'Alagamento',
-  'Descarte Irregular de Lixo',
-  'Buraco na Via',
-  'Outro',
-];
+import { TIPOS_DENUNCIA } from '@/lib/tipos';
+import { hojeBr } from '@/lib/datas';
+import {
+  CampoDenuncia,
+  MAX_DESCRICAO,
+  MAX_IMAGENS,
+  montarNovaDenuncia,
+  motivoImagemInvalida,
+} from '@/lib/denunciaPayload';
 
 const BAIRROS_RECIFE = [
   'Afogados',
@@ -71,10 +69,7 @@ const BAIRROS_RECIFE = [
   'Várzea',
 ];
 
-const SITUACAO_INICIAL = 'Em Andamento';
-
 export default function NovaDenunciaScreen() {
-  const { user } = useAuthStore();
   const { createDenuncia } = useDenunciasStore();
 
   const [tipoDenuncia, setTipoDenuncia] = useState('');
@@ -82,26 +77,17 @@ export default function NovaDenunciaScreen() {
   const [bairro, setBairro] = useState('');
   const [showBairroModal, setShowBairroModal] = useState(false);
   const [descricao, setDescricao] = useState('');
-  const [data, setData] = useState(new Date().toISOString().split('T')[0]);
+  const [data, setData] = useState(() => hojeBr());
   const [identificacao, setIdentificacao] = useState(true);
   const [imagens, setImagens] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [protocolo, setProtocolo] = useState<string | null>(null);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-
-  const validate = () => {
-    const e: Record<string, string> = {};
-    if (!tipoDenuncia) e.tipo = 'Selecione um tipo';
-    if (!bairro.trim()) e.bairro = 'Selecione o bairro';
-    if (!descricao.trim() || descricao.length < 10) e.descricao = 'Descreva com ao menos 10 caracteres';
-    setErrors(e);
-    return Object.keys(e).length === 0;
-  };
+  const [errors, setErrors] = useState<Partial<Record<CampoDenuncia, string>>>({});
 
   const pickImage = async () => {
-    if (imagens.length >= 4) {
-      Toast.show({ type: 'info', text1: 'Limite atingido', text2: 'Máximo de 4 imagens por denúncia.' });
+    if (imagens.length >= MAX_IMAGENS) {
+      Toast.show({ type: 'info', text1: 'Limite atingido', text2: `Máximo de ${MAX_IMAGENS} imagens por denúncia.` });
       return;
     }
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -116,7 +102,13 @@ export default function NovaDenunciaScreen() {
       allowsMultipleSelection: false,
     });
     if (!result.canceled && result.assets[0].base64) {
-      setImagens((prev) => [...prev, `data:image/jpeg;base64,${result.assets[0].base64}`]);
+      const imagem = `data:image/jpeg;base64,${result.assets[0].base64}`;
+      const motivo = motivoImagemInvalida(imagem);
+      if (motivo) {
+        Toast.show({ type: 'error', text1: 'Imagem não anexada', text2: motivo });
+        return;
+      }
+      setImagens((prev) => [...prev, imagem]);
     }
   };
 
@@ -125,33 +117,28 @@ export default function NovaDenunciaScreen() {
   };
 
   const handleSubmit = async () => {
-    if (!validate()) return;
+    const formulario = montarNovaDenuncia({ tipoDenuncia, identificacao, bairro, descricao, data, imagens });
+    if (!formulario.ok) {
+      setErrors(formulario.erros);
+      return;
+    }
+    setErrors({});
     setSubmitting(true);
     try {
-      const result = await createDenuncia({
-        tipoDenuncia,
-        identificacao,
-        nomeDenunciante: identificacao ? (user?.name || 'Anônimo') : 'Anônimo',
-        userId: user?.id,
-        bairroOcorrencia: bairro.trim(),
-        descricaoOcorrencia: descricao.trim(),
-        dataOcorrencia: data,
-        protocolo: '',
-        situacao: SITUACAO_INICIAL,
-        imagens: imagens.length > 0 ? imagens : null,
-      });
+      const result = await createDenuncia(formulario.payload);
 
-      if (result) {
-        setProtocolo(result.protocolo);
+      if (result.success && result.data) {
+        setProtocolo(result.data.protocolo);
         setShowSuccessModal(true);
 
         setTipoDenuncia('');
         setBairro('');
         setDescricao('');
+        setData(hojeBr());
         setImagens([]);
         setIdentificacao(true);
       } else {
-        Toast.show({ type: 'error', text1: 'Erro', text2: 'Não foi possível registrar a denúncia.' });
+        Toast.show({ type: 'error', text1: 'Erro', text2: result.error || 'Não foi possível registrar a denúncia.' });
       }
     } finally {
       setSubmitting(false);
@@ -214,6 +201,7 @@ export default function NovaDenunciaScreen() {
               placeholderTextColor="#9ca3af"
               multiline
               numberOfLines={5}
+              maxLength={MAX_DESCRICAO}
               textAlignVertical="top"
               value={descricao}
               onChangeText={(v) => { setDescricao(v); setErrors((e) => ({ ...e, descricao: '' })); }}
@@ -226,17 +214,20 @@ export default function NovaDenunciaScreen() {
 
           <View style={styles.field}>
             <Text style={styles.label}>Data da Ocorrência</Text>
-            <View style={styles.inputRow}>
+            <View style={[styles.inputRow, errors.data ? styles.inputError : null]}>
               <Ionicons name="calendar-outline" size={18} color="#9ca3af" />
               <TextInput
                 style={styles.input}
-                placeholder="YYYY-MM-DD"
+                placeholder="dd/mm/aaaa"
                 placeholderTextColor="#9ca3af"
+                keyboardType="numbers-and-punctuation"
+                maxLength={10}
                 value={data}
-                onChangeText={setData}
+                onChangeText={(v) => { setData(v); setErrors((e) => ({ ...e, data: '' })); }}
                 accessibilityLabel="Campo data"
               />
             </View>
+            {!!errors.data && <Text style={styles.errorText}>{errors.data}</Text>}
           </View>
 
 
@@ -255,7 +246,7 @@ export default function NovaDenunciaScreen() {
 
 
           <View style={styles.field}>
-            <Text style={styles.label}>Imagens (máx. 4)</Text>
+            <Text style={styles.label}>Imagens (máx. {MAX_IMAGENS})</Text>
             <View style={styles.imageRow}>
               {imagens.map((uri, idx) => (
                 <View key={idx} style={styles.imageWrapper}>
@@ -269,13 +260,14 @@ export default function NovaDenunciaScreen() {
                   </TouchableOpacity>
                 </View>
               ))}
-              {imagens.length < 4 && (
+              {imagens.length < MAX_IMAGENS && (
                 <TouchableOpacity style={styles.addImageBtn} onPress={pickImage} accessibilityLabel="Adicionar imagem">
                   <Ionicons name="camera-outline" size={28} color="#6498c9" />
                   <Text style={styles.addImageText}>Adicionar</Text>
                 </TouchableOpacity>
               )}
             </View>
+            {!!errors.imagens && <Text style={styles.errorText}>{errors.imagens}</Text>}
           </View>
 
 
@@ -307,6 +299,7 @@ export default function NovaDenunciaScreen() {
           <View style={styles.modalSheet}>
             <View style={styles.modalHandle} />
             <Text style={styles.modalTitle}>Selecione o Tipo</Text>
+            <ScrollView style={{ maxHeight: 360 }} showsVerticalScrollIndicator={true}>
             {TIPOS_DENUNCIA.map((tipo) => (
               <TouchableOpacity
                 key={tipo}
@@ -320,6 +313,7 @@ export default function NovaDenunciaScreen() {
                 {tipo === tipoDenuncia && <Ionicons name="checkmark" size={18} color="#6498c9" />}
               </TouchableOpacity>
             ))}
+            </ScrollView>
           </View>
         </TouchableOpacity>
       </Modal>

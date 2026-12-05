@@ -3,7 +3,7 @@
 # S.O.S-Cidade — Executor de Testes Automatizados da API (Projetos 5)
 # =====================================================================
 
-set -e
+set -eo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
@@ -30,9 +30,19 @@ Ambiente: Node.js $(node -v) / Jest 29 / Supertest 6
 
 echo "$HEADER" > "$REPORT_FILE"
 
+set +e
 node ../backend/node_modules/jest/bin/jest.js --config jest.config.js --runInBand --verbose 2>&1 | tee -a "$REPORT_FILE"
+CODIGO=$?
+set -e
 
 echo ""
-echo "[2/2] Suíte de testes concluída com sucesso!"
+if [ "$CODIGO" -eq 0 ]; then
+  echo "Status: SUCESSO (código de saída 0)" | tee -a "$REPORT_FILE"
+  echo "[2/2] Suíte de testes concluída com sucesso!"
+else
+  echo "Status: FALHA (código de saída $CODIGO)" | tee -a "$REPORT_FILE"
+  echo "[2/2] A suíte de testes FALHOU."
+fi
 echo "Evidências salvas em: $REPORT_FILE"
 echo "========================================================"
+exit "$CODIGO"

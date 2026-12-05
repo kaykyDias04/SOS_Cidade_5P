@@ -2,6 +2,7 @@ import '../src/config/load-env';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { encrypt } from '../src/lib/crypto';
+import { senhaDeSeed } from '../src/config/senha-seed';
 
 const prisma = new PrismaClient();
 
@@ -462,7 +463,7 @@ async function resolverDatasAlinhadas(): Promise<{
 }
 
 async function main() {
-  const passwordHash = await bcrypt.hash('Demo@123', 10);
+  const passwordHash = await bcrypt.hash(senhaDeSeed('SEED_DEMO_SENHA', 'Demo@123'), 10);
 
   const cidadaoDemo = await prisma.user.upsert({
     where: { email: 'cidadao.demo@soscidade.com' },

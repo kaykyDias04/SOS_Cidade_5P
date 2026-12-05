@@ -1,153 +1,119 @@
 import { create } from 'zustand';
-import { denunciasAPI, Denuncia, DenunciaFiltros, PaginatedResponse } from '@/lib/api';
-import { notificarMudancaStatus } from '@/lib/notifications';
+import { ApiResponse, denunciasAPI, Denuncia, DenunciaFiltros, EscopoDenuncias } from '@/lib/api';
+import type { NovaDenuncia } from '@/lib/denunciaPayload';
 import { useAuthStore } from '@/store/useAuthStore';
 
 interface DenunciasState {
+  /** Todos os registros visíveis ao usuário, sem filtros e sem imagens. */
   denuncias: Denuncia[];
-  loading: boolean;
-  error: string | null;
-  page: number;
-  limit: number;
-  total?: number;
+  /** Resultado dos filtros da tela do gestor; nulo quando não há filtro. */
+  filtradas: Denuncia[] | null;
   filtros: DenunciaFiltros;
-  opcoes: { tipos: string[]; bairros: string[] };
+  loading: boolean;
+  filtrando: boolean;
+  error: string | null;
 
   setFiltros: (filtros: DenunciaFiltros) => void;
-  limparFiltros: () => void;
-  setPage: (page: number) => void;
   fetchDenuncias: () => Promise<void>;
-  createDenuncia: (data: Omit<Denuncia, 'id' | 'createdAt' | 'updatedAt'>) => Promise<Denuncia | null>;
-  updateDenuncia: (id: number, data: Partial<Denuncia>) => Promise<void>;
-  updateDenunciaLocalmente: (protocolo: string, novaSituacao: string) => void;
-  deleteDenuncia: (id: number) => Promise<void>;
-  clearError: () => void;
+  fetchFiltradas: () => Promise<void>;
+  createDenuncia: (data: NovaDenuncia) => Promise<ApiResponse<Denuncia>>;
+  atualizarSituacao: (id: number, situacao: string) => Promise<ApiResponse<Denuncia>>;
+  reset: () => void;
 }
 
-export const useDenunciasStore = create<DenunciasState>((set, get) => ({
-  denuncias: [],
-  loading: false,
-  error: null,
-  page: 1,
-  limit: 50,
-  total: undefined,
+const escopoAtual = (): EscopoDenuncias =>
+  useAuthStore.getState().user?.role === 'GESTOR' ? 'todas' : 'minhas';
+
+const temFiltro = (f: DenunciaFiltros) => Object.values(f).some(Boolean);
+
+// Cada busca recebe um número; respostas de buscas antigas são descartadas.
+let buscaAtual = 0;
+let filtroAtual = 0;
+
+const estadoInicial = {
+  denuncias: [] as Denuncia[],
+  filtradas: null,
   filtros: {},
-  opcoes: { tipos: [], bairros: [] },
+  loading: false,
+  filtrando: false,
+  error: null,
+};
+
+export const useDenunciasStore = create<DenunciasState>((set, get) => ({
+  ...estadoInicial,
 
   setFiltros: (novos) => {
-    set((state) => ({ filtros: { ...state.filtros, ...novos }, page: 1 }));
-    get().fetchDenuncias();
+    set((state) => ({ filtros: { ...state.filtros, ...novos }, filtradas: null }));
+    get().fetchFiltradas();
   },
-
-  limparFiltros: () => {
-    set({ filtros: {}, page: 1 });
-    get().fetchDenuncias();
-  },
-
-  setPage: (page) => {
-    set({ page });
-    get().fetchDenuncias();
-  },
-
-  clearError: () => set({ error: null }),
 
   fetchDenuncias: async () => {
-    const { page, limit, filtros } = get();
+    const busca = ++buscaAtual;
     set({ loading: true, error: null });
-    try {
-      const response = await denunciasAPI.list(page, limit, filtros);
+    const filtradas = get().fetchFiltradas();
+    const res = await denunciasAPI.listarTodas(escopoAtual());
+    await filtradas;
+    if (busca !== buscaAtual) return;
+    if (res.success && res.data) {
+      set({ denuncias: res.data, loading: false });
+    } else {
+      set({ error: res.error || 'Falha ao buscar denúncias', loading: false });
+    }
+  },
 
-      if (response.success && response.data) {
-        const paginatedData = response.data as PaginatedResponse<Denuncia>;
-        const items = Array.isArray(paginatedData)
-          ? paginatedData
-          : (paginatedData.data || []);
-
-        // notifica o usuário quando a situação de uma denúncia dele mudou
-        const anteriores = new Map(get().denuncias.map((d) => [d.id, d.situacao]));
-        const meuId = useAuthStore.getState().user?.id;
-        if (anteriores.size > 0 && meuId !== undefined) {
-          items.forEach((d) => {
-            const antes = anteriores.get(d.id);
-            if (antes && antes !== d.situacao && d.userId === meuId) {
-              notificarMudancaStatus(d.protocolo, d.tipoDenuncia, d.situacao);
-            }
-          });
-        }
-
-        const opcoes = get().opcoes;
-        const unir = (a: string[], b: string[]) =>
-          Array.from(new Set([...a, ...b.filter(Boolean)])).sort();
-
-        set({
-          denuncias: items,
-          opcoes: {
-            tipos: unir(opcoes.tipos, items.map((d) => d.tipoDenuncia)),
-            bairros: unir(opcoes.bairros, items.map((d) => d.bairroOcorrencia)),
-          },
-          loading: false,
-          total: !Array.isArray(paginatedData) && paginatedData.meta ? paginatedData.meta.total : undefined,
-        });
-      } else {
-        set({
-          error: response.error || 'Falha ao buscar denúncias',
-          denuncias: [],
-          loading: false,
-        });
-      }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Erro desconhecido';
-      set({ error: message, denuncias: [], loading: false });
+  fetchFiltradas: async () => {
+    const busca = ++filtroAtual;
+    const { filtros } = get();
+    if (!temFiltro(filtros)) {
+      set({ filtradas: null, filtrando: false });
+      return;
+    }
+    set({ filtrando: true });
+    const res = await denunciasAPI.listarTodas(escopoAtual(), filtros);
+    if (busca !== filtroAtual) return;
+    if (res.success && res.data) {
+      set({ filtradas: res.data, filtrando: false });
+    } else {
+      set({ error: res.error || 'Falha ao filtrar denúncias', filtrando: false });
     }
   },
 
   createDenuncia: async (data) => {
-    set({ loading: true, error: null });
-    try {
-      const response = await denunciasAPI.create(data);
-      if (response.success && response.data) {
-        const newData = response.data as Denuncia;
-        set((state) => ({ denuncias: [newData, ...state.denuncias], loading: false }));
-        return newData;
-      } else {
-        set({ error: response.error || 'Falha ao criar denúncia', loading: false });
-        return null;
-      }
-    } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Erro desconhecido', loading: false });
-      return null;
+    const res = await denunciasAPI.create(data);
+    if (res.success && res.data) {
+      const { imagens: _imagens, ...nova } = res.data;
+      set((state) => ({ denuncias: [nova, ...state.denuncias] }));
     }
+    return res;
   },
 
-  updateDenuncia: async (id, data) => {
-    try {
-      const response = await denunciasAPI.update(id, data);
-      if (response.success && response.data) {
-        set((state) => ({
-          denuncias: state.denuncias.map((d) => d.id === id ? { ...d, ...data } : d),
-        }));
-      }
-    } catch (err) {
-      console.error('Erro ao atualizar denúncia:', err);
-    }
-  },
-
-  updateDenunciaLocalmente: (protocolo, novaSituacao) => {
-    set((state) => ({
-      denuncias: state.denuncias.map((d) =>
-        d.protocolo === protocolo ? { ...d, situacao: novaSituacao } : d
-      ),
-    }));
-  },
-
-  deleteDenuncia: async (id) => {
-    try {
-      await denunciasAPI.delete(id);
+  atualizarSituacao: async (id, situacao) => {
+    const res = await denunciasAPI.atualizarSituacao(id, situacao);
+    if (res.success) {
+      const alteracao = {
+        situacao: res.data?.situacao ?? situacao,
+        updatedAt: res.data?.updatedAt ?? new Date().toISOString(),
+      };
+      const aplicar = (lista: Denuncia[]) =>
+        lista.map((d) => (d.id === id ? { ...d, ...alteracao } : d));
       set((state) => ({
-        denuncias: state.denuncias.filter((d) => d.id !== id),
+        denuncias: aplicar(state.denuncias),
+        filtradas: state.filtradas && aplicar(state.filtradas),
       }));
-    } catch (err) {
-      console.error('Erro ao deletar denúncia:', err);
+      // O registro pode ter deixado de atender ao filtro de situação.
+      if (get().filtros.situacao) get().fetchFiltradas();
     }
+    return res;
+  },
+
+  reset: () => {
+    buscaAtual++;
+    filtroAtual++;
+    set(estadoInicial);
   },
 }));
+
+// Trocar de usuário (inclusive sair) descarta os dados carregados.
+useAuthStore.subscribe((estado, anterior) => {
+  if (estado.user?.id !== anterior.user?.id) useDenunciasStore.getState().reset();
+});

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { AlertTriangle, Check, Bookmark, Book } from "lucide-react";
+import { AlertTriangle, Check, Bookmark } from "lucide-react";
 import { useAuthStore } from "@/src/store/useAuthStore";
 
 export default function HomepageDenunciante() {
@@ -26,7 +26,7 @@ export default function HomepageDenunciante() {
             </div>
             <h2 className="text-lg font-bold text-gray-800">Registrar Denúncia</h2>
             <p className="text-gray-600 mt-2 mb-5 flex-grow text-sm leading-relaxed">
-              Reporte um problema urbano: buraco na via, iluminação, lixo, assalto, alagamento e mais.
+              Reporte um problema urbano: buraco na via, iluminação, lixo, alagamento e mais.
             </p>
             <Link
               href="/nova-denuncia"

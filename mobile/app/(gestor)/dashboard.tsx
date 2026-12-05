@@ -13,6 +13,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useDenunciasStore } from '@/store/useDenunciasStore';
+import { configSituacao, EM_ANDAMENTO, FINALIZADA, isEmAndamento, isFinalizada } from '@/lib/status';
+import { infoTipo, tipoCanonico } from '@/lib/tipos';
 import {
   CIDADE_PADRAO,
   climaAPI,
@@ -26,21 +28,6 @@ import {
 } from '@/lib/clima';
 
 const { width } = Dimensions.get('window');
-
-const SITUACAO_COLORS: Record<string, string> = {
-  EM_ANDAMENTO: '#3B82F6',
-  RESOLVIDO: '#10B981',
-};
-
-const TIPO_ICONS: Record<string, string> = {
-  'Foco de Dengue': '🦟',
-  'Iluminação Pública': '💡',
-  "Falta D'água": '💧',
-  'Alagamento': '🌊',
-  'Descarte Irregular de Lixo': '🗑️',
-  'Buraco na Via': '⚠️',
-  'Outro': '📋',
-};
 
 function StatCard({ title, value, icon, color }: { title: string; value: number | string; icon: string; color: string }) {
   return (
@@ -74,7 +61,7 @@ function BarChart({ data }: { data: { label: string; value: number; color: strin
 }
 
 function DonutChart({ data }: { data: { label: string; value: number; color: string }[] }) {
-  const total = data.reduce((a, b) => a + b.value, 0) || 1;
+  const total = data.reduce((a, b) => a + b.value, 0);
   return (
     <View style={styles.donut}>
       <View style={styles.donutCircle}>
@@ -86,7 +73,7 @@ function DonutChart({ data }: { data: { label: string; value: number; color: str
           <View key={i} style={styles.legendItem}>
             <View style={[styles.legendDot, { backgroundColor: item.color }]} />
             <Text style={styles.legendLabel}>{item.label}</Text>
-            <Text style={styles.legendValue}>{item.value} ({Math.round((item.value / total) * 100)}%)</Text>
+            <Text style={styles.legendValue}>{item.value} ({total ? Math.round((item.value / total) * 100) : 0}%)</Text>
           </View>
         ))}
       </View>
@@ -96,7 +83,7 @@ function DonutChart({ data }: { data: { label: string; value: number; color: str
 
 export default function DashboardScreen() {
   const router = useRouter();
-  const { denuncias, loading, fetchDenuncias, limparFiltros } = useDenunciasStore();
+  const { denuncias, loading, error, fetchDenuncias } = useDenunciasStore();
   const [clima, setClima] = useState<ClimaCorrelacaoResponse | null>(null);
   const [climaLoading, setClimaLoading] = useState(true);
   const [climaError, setClimaError] = useState<string | null>(null);
@@ -121,9 +108,9 @@ export default function DashboardScreen() {
     }
   }, []);
 
-  // o painel sempre mostra o total, sem filtros da tela de denúncias
+  // `denuncias` é sempre a base completa, independente dos filtros da lista.
   useEffect(() => {
-    limparFiltros();
+    fetchDenuncias();
     fetchClima();
   }, [fetchClima]);
 
@@ -134,36 +121,27 @@ export default function DashboardScreen() {
 
   const stats = useMemo(() => {
     const total = denuncias.length;
-    const emAndamento = denuncias.filter((d) => {
-      const s = d.situacao?.toLowerCase();
-      return s === 'em andamento' || s === 'em_andamento';
-    }).length;
-    const resolvidos = denuncias.filter((d) => {
-      const s = d.situacao?.toLowerCase();
-      return s === 'resolvido';
-    }).length;
+    const emAndamento = denuncias.filter((d) => isEmAndamento(d.situacao)).length;
+    const finalizadas = denuncias.filter((d) => isFinalizada(d.situacao)).length;
 
-    const porTipo = denuncias.reduce<Record<string, number>>((acc, d) => {
-      acc[d.tipoDenuncia] = (acc[d.tipoDenuncia] || 0) + 1;
-      return acc;
-    }, {});
+    const porTipo = new Map<string, number>();
+    denuncias.forEach((d) => {
+      const tipo = tipoCanonico(d.tipoDenuncia);
+      porTipo.set(tipo, (porTipo.get(tipo) ?? 0) + 1);
+    });
 
-    const tipoData = Object.entries(porTipo)
+    const tipoData = [...porTipo.entries()]
       .sort(([, a], [, b]) => b - a)
       .slice(0, 6)
-      .map(([label, value], i) => ({
-        label,
-        value,
-        color: ['#6498c9', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899'][i],
-      }));
+      .map(([label, value]) => ({ label, value, color: infoTipo(label).cor }));
 
     const situacaoData = [
-      { label: 'Em Andamento', value: emAndamento, color: SITUACAO_COLORS.EM_ANDAMENTO },
-      { label: 'Resolvido', value: resolvidos, color: SITUACAO_COLORS.RESOLVIDO },
+      { label: EM_ANDAMENTO, value: emAndamento, color: configSituacao(EM_ANDAMENTO).cor },
+      { label: FINALIZADA, value: finalizadas, color: configSituacao(FINALIZADA).cor },
     ];
 
     const duracoes = denuncias
-      .filter((d) => d.situacao?.toLowerCase() === 'resolvido' && d.createdAt && d.updatedAt)
+      .filter((d) => isFinalizada(d.situacao) && d.createdAt && d.updatedAt)
       .map((d) => new Date(d.updatedAt).getTime() - new Date(d.createdAt).getTime())
       .filter((ms) => ms >= 0);
     const mediaHoras = duracoes.length
@@ -172,7 +150,7 @@ export default function DashboardScreen() {
     const tempoMedio =
       mediaHoras === null ? '—' : mediaHoras >= 24 ? `${(mediaHoras / 24).toFixed(1)} d` : `${mediaHoras.toFixed(1)} h`;
 
-    return { total, emAndamento, resolvidos, tipoData, situacaoData, tempoMedio };
+    return { total, emAndamento, finalizadas, tipoData, situacaoData, tempoMedio };
   }, [denuncias]);
 
   return (
@@ -185,13 +163,14 @@ export default function DashboardScreen() {
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Dashboard</Text>
           <Text style={styles.headerSub}>Visão geral das ocorrências</Text>
+          {!!error && <Text style={styles.erroCarga}>{error}</Text>}
         </View>
 
 
         <View style={styles.statsGrid}>
           <StatCard title="Total" value={stats.total} icon="document-text-outline" color="#6498c9" />
           <StatCard title="Em Andamento" value={stats.emAndamento} icon="refresh-outline" color="#3B82F6" />
-          <StatCard title="Resolvidos" value={stats.resolvidos} icon="checkmark-circle-outline" color="#10B981" />
+          <StatCard title="Finalizadas" value={stats.finalizadas} icon="checkmark-circle-outline" color="#10B981" />
           <StatCard title="Tempo médio" value={stats.tempoMedio} icon="time-outline" color="#F59E0B" />
         </View>
 
@@ -202,13 +181,13 @@ export default function DashboardScreen() {
             <View style={styles.progressTrack}>
               <View
                 style={[styles.progressFill, {
-                  width: `${Math.round((stats.resolvidos / stats.total) * 100)}%`,
+                  width: `${Math.round((stats.finalizadas / stats.total) * 100)}%`,
                   backgroundColor: '#10B981',
                 }]}
               />
             </View>
             <Text style={styles.progressLabel}>
-              {Math.round((stats.resolvidos / stats.total) * 100)}% das denúncias resolvidas
+              {Math.round((stats.finalizadas / stats.total) * 100)}% das denúncias finalizadas
             </Text>
           </View>
         )}
@@ -363,6 +342,7 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 22, fontWeight: '800', color: '#1e3a5f' },
   headerSub: { fontSize: 13, color: '#6b7280', marginTop: 2 },
 
+  erroCarga: { fontSize: 12, color: '#B91C1C', marginTop: 4 },
   statsGrid: { padding: 16, flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   statCard: {
     backgroundColor: '#fff', borderRadius: 16, padding: 16,

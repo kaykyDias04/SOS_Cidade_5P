@@ -1,40 +1,26 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { decidirRota, lerSessao } from '@/src/lib/sessao.mjs';
 
+// Decide só a navegação. A autorização de verdade é da API.
 export function middleware(request: NextRequest) {
   const token = request.cookies.get('authToken')?.value;
-  const role = request.cookies.get('userRole')?.value;
-  const path = request.nextUrl.pathname;
+  const sessao = lerSessao(token);
+  const destino = decidirRota(request.nextUrl.pathname, sessao);
 
-  const publicPaths = ['/', '/login', '/cadastro'];
-  const isPublicPath = publicPaths.includes(path);
+  const response = destino
+    ? NextResponse.redirect(new URL(destino, request.url))
+    : NextResponse.next();
 
-  if (!isPublicPath && !token) {
-    return NextResponse.redirect(new URL('/login', request.url));
-  }
+  // Cookie vencido ou ilegível é removido; "userRole" é de versões anteriores.
+  if (token && !sessao) response.cookies.delete('authToken');
+  if (request.cookies.has('userRole')) response.cookies.delete('userRole');
 
-  if (isPublicPath && token) {
-    const dashboardUrl = role === 'GESTOR' ? '/denuncias-recentes' : '/homepage-denunciante';
-    return NextResponse.redirect(new URL(dashboardUrl, request.url));
-  }
-
-  const denuncianteRoutes = ['/homepage-denunciante', '/minhas-denuncias', '/nova-denuncia'];
-  const gestorRoutes = ['/denuncias-recentes', '/mapa-ocorrencias', '/dashboard', '/inteligencia-climatica'];
-
-  if (token && !isPublicPath) {
-    if (role === 'GESTOR' && denuncianteRoutes.some(r => path.startsWith(r))) {
-      return NextResponse.redirect(new URL('/denuncias-recentes', request.url));
-    }
-    if (role === 'DENUNCIANTE' && gestorRoutes.some(r => path.startsWith(r))) {
-      return NextResponse.redirect(new URL('/homepage-denunciante', request.url));
-    }
-  }
-
-  return NextResponse.next();
+  return response;
 }
 
 export const config = {
   matcher: [
-    '/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!api/|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
   ],
 };

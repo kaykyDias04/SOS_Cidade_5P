@@ -1,4 +1,5 @@
-fastmcp
-google-genai
-python-dotenv
-psycopg2-binary
+# Mesmas versões de ETL/.venv: o CI instala este arquivo junto com ETL/requirements.txt.
+fastmcp==4.2.6
+google-genai==3.6.1
+python-dotenv==1.2.4
+psycopg2-binary==2.9.13

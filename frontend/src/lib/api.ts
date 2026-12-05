@@ -1,10 +1,17 @@
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+import { sessaoInvalida } from '@/src/lib/sessao.mjs';
+import { buscarTodasAsPaginas } from '@/src/lib/paginacao.mjs';
+import { tipoCanonico } from '@/src/lib/denuncia.mjs';
+
+// Mesma origem: o Next repassa /api/* para a API (ver next.config.ts). Assim o
+// cookie HttpOnly da sessão é enviado pelo navegador sem passar por JavaScript.
+const API_BASE_URL = '/api';
 
 export interface ApiResponse<T> {
   success: boolean;
   data?: T;
   error?: string;
   status?: number;
+  sessaoExpirada?: boolean;
 }
 
 export interface PaginatedResponse<T> {
@@ -16,69 +23,79 @@ export interface PaginatedResponse<T> {
   };
 }
 
+let aoInvalidarSessao: (() => void) | null = null;
+
+export function definirTratadorDeSessaoInvalida(tratador: () => void) {
+  aoInvalidarSessao = tratador;
+}
+
+function mensagemDeErro(status: number, corpo: { error?: unknown; message?: unknown } | null) {
+  const doServidor = corpo?.error || corpo?.message;
+  if (typeof doServidor === 'string') return doServidor;
+  if (status === 413) return 'Os dados enviados são grandes demais. Reduza as imagens.';
+  if (status === 429) return 'Muitas tentativas. Aguarde um pouco e tente novamente.';
+  if (status >= 500) return 'Serviço indisponível no momento. Tente novamente.';
+  return `Não foi possível concluir a solicitação (erro ${status}).`;
+}
+
 export async function apiCall<T>(
   endpoint: string,
   options?: RequestInit
 ): Promise<ApiResponse<T>> {
   try {
-    
-    const token = typeof document !== 'undefined'
-      ? document.cookie.split('; ').find(c => c.startsWith('authToken='))?.split('=')[1] || null
-      : null;
-
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      ...(options?.headers as Record<string, string>),
-    };
-
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
-    }
-
     const response = await fetch(`${API_BASE_URL}${endpoint}`, {
       ...options,
-      headers,
-      
-      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(options?.headers as Record<string, string>),
+      },
+      credentials: 'same-origin',
     });
 
+    const texto = await response.text();
+    let corpo = null;
+    try {
+      corpo = texto ? JSON.parse(texto) : null;
+    } catch {
+      corpo = null;
+    }
+
     if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      const message =
-        errorData.error || errorData.message || `API Error: ${response.status} ${response.statusText}`;
+      const expirou = sessaoInvalida({
+        endpoint,
+        status: response.status,
+        cabecalho: response.headers.get('X-Session-Invalid'),
+      });
+      if (expirou) aoInvalidarSessao?.();
       return {
         success: false,
-        error: message,
+        error: expirou ? 'Sua sessão expirou. Entre novamente.' : mensagemDeErro(response.status, corpo),
         status: response.status,
+        sessaoExpirada: expirou,
       };
     }
 
-    const data = await response.json();
-    return {
-      success: true,
-      data,
-      status: response.status,
-    };
+    return { success: true, data: corpo as T, status: response.status };
   } catch (error) {
     console.error('API Error:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Unknown error',
+      error: 'Não foi possível conectar ao servidor. Verifique sua conexão.',
     };
   }
 }
 
+export interface UsuarioAutenticado {
+  id: number;
+  email: string;
+  name: string;
+  role: string;
+}
+
 export const authAPI = {
   login: async (email: string, password: string) => {
-    return apiCall<{
-      user: {
-        id: number;
-        email: string;
-        name: string;
-        role: string;
-      };
-      token: string;
-    }>('/auth/login', {
+    // A resposta também traz o token, que o web ignora: vale o cookie HttpOnly.
+    return apiCall<{ user: UsuarioAutenticado }>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
@@ -95,55 +112,62 @@ export interface Denuncia {
   tipoDenuncia: string;
   identificacao: boolean;
   nomeDenunciante: string;
-  userId?: number;
+  userId?: number | null;
   bairroOcorrencia: string;
   descricaoOcorrencia: string;
   dataOcorrencia: string;
   protocolo: string;
   situacao: string;
-  imagens?: string[] | null; // URLs/base64, opcional
+  imagens?: string[] | null; // data URLs; omitido em listagens com _imagens=0
   createdAt: string;
   updatedAt: string;
 }
 
+export type NovaDenuncia = Pick<
+  Denuncia,
+  'tipoDenuncia' | 'identificacao' | 'bairroOcorrencia' | 'descricaoOcorrencia' | 'dataOcorrencia'
+> & { imagens?: string[] };
+
+/** "todas" é a listagem do gestor; "minhas", a do próprio denunciante. */
+export type EscopoDenuncias = 'todas' | 'minhas';
+
+const CAMINHO_LISTAGEM: Record<EscopoDenuncias, string> = {
+  todas: '/denuncias',
+  minhas: '/denuncias/minhas',
+};
+
 export const denunciasAPI = {
-  list: async (page = 1, limit = 50) => {
+  listarPagina: async (escopo: EscopoDenuncias, pagina: number, limite: number) => {
     return apiCall<PaginatedResponse<Denuncia>>(
-      `/denuncias?_page=${page}&_limit=${limit}&_meta=1`
+      `${CAMINHO_LISTAGEM[escopo]}?_page=${pagina}&_limit=${limite}&_imagens=0`
     );
   },
 
-  listMinhas: async (page = 1, limit = 50) => {
-    return apiCall<PaginatedResponse<Denuncia>>(
-      `/denuncias/minhas?_page=${page}&_limit=${limit}`
-    );
+  /** Todos os registros do escopo, sem imagens (busque-as por id quando for exibir). */
+  listarTodas: async (escopo: EscopoDenuncias): Promise<Denuncia[]> => {
+    const denuncias = await buscarTodasAsPaginas<Denuncia>(async (pagina, limite) => {
+      const res = await denunciasAPI.listarPagina(escopo, pagina, limite);
+      if (!res.success || !res.data) throw new Error(res.error || 'Falha ao buscar denúncias');
+      return res.data;
+    });
+    return denuncias.map((d) => ({ ...d, tipoDenuncia: tipoCanonico(d.tipoDenuncia) }));
   },
 
   getById: async (id: number) => {
     return apiCall<Denuncia>(`/denuncias/${id}`);
   },
 
-  create: async (data: Omit<Denuncia, 'id' | 'createdAt' | 'updatedAt'>) => {
+  create: async (data: NovaDenuncia) => {
     return apiCall<Denuncia>('/denuncias', {
       method: 'POST',
-      body: JSON.stringify({
-        ...data,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      }),
-    });
-  },
-
-  update: async (id: number, data: Partial<Denuncia>) => {
-    return apiCall<Denuncia>(`/denuncias/${id}`, {
-      method: 'PATCH',
       body: JSON.stringify(data),
     });
   },
 
-  delete: async (id: number) => {
-    return apiCall<void>(`/denuncias/${id}`, {
-      method: 'DELETE',
+  updateSituacao: async (id: number, situacao: string) => {
+    return apiCall<Denuncia>(`/denuncias/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ situacao }),
     });
   },
 };
@@ -155,14 +179,24 @@ export interface User {
   role: string;
 }
 
+interface DadosDeCadastro {
+  email: string;
+  name: string;
+  password: string;
+}
+
 export const usersAPI = {
-  create: async (data: {
-    email: string;
-    name: string;
-    password: string;
-    role: string;
-  }) => {
+  /** Cadastro público: sempre cria um denunciante. */
+  create: async (data: DadosDeCadastro) => {
     return apiCall<User>('/users', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  /** Somente para gestores autenticados. */
+  createGestor: async (data: DadosDeCadastro) => {
+    return apiCall<User>('/users/gestores', {
       method: 'POST',
       body: JSON.stringify(data),
     });

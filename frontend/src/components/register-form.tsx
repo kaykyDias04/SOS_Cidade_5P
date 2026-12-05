@@ -31,7 +31,6 @@ export const RegisterForm = () => {
         name: data.name,
         email: data.email,
         password: data.password,
-        role: "DENUNCIANTE",
       });
 
       if (result.success) {
