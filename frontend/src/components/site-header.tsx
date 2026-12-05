@@ -12,6 +12,7 @@ import {
 } from "@/src/components/ui/breadcrumb";
 import { HouseIcon } from "lucide-react";
 import { UserNav } from "./user-nav";
+import { NotificationsBell } from "./notifications-bell";
 
 import Link from "next/link"; 
 import { usePathname } from "next/navigation"; 
@@ -98,6 +99,7 @@ export function SiteHeader() {
           </Breadcrumb>
         </div>
         <div className="ml-auto flex items-center gap-2">
+          {user?.role === "DENUNCIANTE" && <NotificationsBell />}
           <UserNav />
         </div>
       </div>

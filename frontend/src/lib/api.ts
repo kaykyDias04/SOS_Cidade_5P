@@ -173,3 +173,32 @@ export const usersAPI = {
     });
   },
 };
+
+export interface Notificacao {
+  id: number;
+  userId: number;
+  denunciaId: number;
+  protocolo: string;
+  situacao: string;
+  mensagem: string;
+  lida: boolean;
+  createdAt: string;
+}
+
+export const notificacoesAPI = {
+  list: async () => {
+    return apiCall<{ data: Notificacao[]; unreadCount: number }>('/notificacoes');
+  },
+
+  markAsRead: async (id: number) => {
+    return apiCall<Notificacao>(`/notificacoes/${id}/lida`, {
+      method: 'PATCH',
+    });
+  },
+
+  markAllAsRead: async () => {
+    return apiCall<{ success: boolean }>('/notificacoes/lidas', {
+      method: 'PATCH',
+    });
+  },
+};

@@ -116,17 +116,18 @@ Cada etapa tem um papel com dono definido. O nome do responsável vai no campo "
 
 ---
 
-### 1.7 Nota Técnica Arquitetural: Fronteira Web vs. Mobile e Validação E2E de Notificação
+### 1.7 Fluxo Completo Registrar -> Acompanhar -> Notificar (Web + E2E)
 
-Em resposta ao feedback pedagógico sobre o fluxo **Registrar -> Acompanhar -> Notificar**:
+Para atender integralmente ao fluxo **Registrar -> Acompanhar -> Notificar** no ambiente Web e na pipeline automatizada:
 
-1. **Fronteira Arquitetural (Isolamento de Responsabilidade)**:
-   - O mecanismo de **notificação ativa / push sonoro** foi projetado exclusivamente para a camada nativa móvel via `expo-notifications` (`mobile/src/lib/notifications.ts`), sendo desligado no runtime web (`Platform.OS === 'web'`).
-   - A aplicação Web (Next.js) opera sob o modelo de **zeladoria urbana reativa**, onde o canal de acompanhamento do cidadão é a tela de histórico `/minhas-denuncias`. O backend REST não implementa WebSockets nem SSE para avisos em tempo real no browser.
+1. **Notificações In-App (Backend + Frontend Web)**:
+   - O backend persiste notificações no PostgreSQL (`Notificacao` em `backend/prisma/schema.prisma`) e expõe as rotas autenticadas `GET /notificacoes`, `PATCH /notificacoes/:id/lida` e `PATCH /notificacoes/lidas`.
+   - **Regra de disparo (`backend/src/services/notificacao.regra.ts`)**: uma notificação só é emitida quando a situação efetivamente muda em uma denúncia **identificada** (`identificacao === true`) com `userId` vinculado. Denúncias **anônimas**, transições recusadas (`409`) ou atualizações sem mudança de status **não disparam notificação**.
+   - O frontend Web exibe o componente `NotificationsBell` (`frontend/src/components/notifications-bell.tsx`) no cabeçalho do denunciante, com contador de não lidas, mensagem contendo protocolo/status e ação de marcar como lida.
 
-2. **Garantia E2E Automatizada (`CT-E2E-08`)**:
-   - Para assegurar que o valor de negócio do ciclo seja validado de ponta a ponta sem violação de fronteira arquitetural, foi implementado o teste E2E multi-sessão:
-     - Arquivo: `e2e/tests/status-denuncia-gestor-denunciante.spec.ts`
-     - Cenário: `CT-E2E-08: Denunciante vê "Finalizada" em Minhas Denúncias depois que o Gestor finaliza a denúncia`
-     - Funcionamento: Um contexto de browser do cidadão abre a denúncia ("Em andamento"); um segundo contexto isolado do gestor altera a situação para "Finalizada" via diálogo administrativo; o contexto do cidadão atualiza e comprova a transição de estado.
-   - Dessa forma, o ciclo "Registrar -> Acompanhar -> Notificar" está formalmente comprovado no escopo Web pelo acompanhamento persistido, enquanto o push ativo fica devidamente circunscrito ao ecossistema Mobile nativo.
+2. **Cobertura Automatizada (Unitário, API e E2E Positivo + Negativo)**:
+   - Unitários: `backend/tests/unit/notificacao.test.ts` (`UN-NOT-01` a `UN-NOT-04`).
+   - API: `tests/06_notificacoes.test.ts` (`CT-NOT-01` a `CT-NOT-06`).
+   - E2E (`e2e/tests/notificacao-denunciante.spec.ts`, incluído em `@smoke` e `regressao-completa`):
+     - **Positivo (`CT-E2E-09`)**: Gestor finaliza denúncia identificada e o denunciante visualiza a notificação no painel e a marca como lida.
+     - **Negativo (`CT-E2E-10`)**: Gestor finaliza denúncia anônima e nenhuma notificação é enviada ou exibida ao denunciante.
