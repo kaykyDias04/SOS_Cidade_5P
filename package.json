@@ -8,6 +8,8 @@
     "test:unit": "npm run test:unit:frontend && npm run test:unit:backend",
     "test:unit:frontend": "node scripts/test-management/run.cjs frontend",
     "test:unit:backend": "node scripts/test-management/run.cjs backend",
+    "test:unit:mobile": "npm --prefix mobile test",
+    "test:coverage:mobile": "npm --prefix mobile run test:coverage",
     "test:api": "node scripts/test-management/run.cjs api",
     "test:e2e": "node scripts/test-management/run.cjs e2e",
     "test:e2e:smoke": "node scripts/test-management/run.cjs smoke",

@@ -1,0 +1,90 @@
+name: Mobile - testes unitarios
+
+# Pré-requisito: integrar os testes e a configuração Jest da branch test-mobile.
+# Secrets e variáveis necessários: nenhum; os serviços externos são mockados.
+# E2E Maestro no Actions: BLOQUEADO. Motivo: exige emulador e app instalável.
+# A equipe deve fornecer as evidências da execução manual local do Maestro.
+on:
+  workflow_dispatch:
+    inputs:
+      validar_falha:
+        description: 'Provocar uma falha de teste para comprovar que o workflow fica vermelho'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  jest:
+    name: Testes unitários mobile
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: mobile
+        shell: bash
+    steps:
+      - name: Obter código
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          # Node 24 atende aos requisitos das dependências Expo/React Native.
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Instalar dependências
+        # --legacy-peer-deps omite os peers de testes presentes no lockfile,
+        # incluindo @react-native/jest-preset e test-renderer.
+        run: npm ci --no-audit --no-fund
+
+      - name: Executar Jest com cobertura
+        env:
+          VALIDAR_FALHA: ${{ inputs.validar_falha }}
+        run: |
+          set -o pipefail
+          if [[ "$VALIDAR_FALHA" == "true" ]]; then
+            pasta_falha="$(mktemp -d tests/ci-pipefail.XXXXXX)"
+            teste_falha="$pasta_falha/falha.test.ts"
+            trap 'rm -f "$teste_falha"; rmdir "$pasta_falha"' EXIT
+            cat > "$teste_falha" <<'TEST'
+          test('validação intencional: falha do Jest deve deixar o workflow vermelho', () => {
+            expect(1).toBe(2);
+          });
+          TEST
+          fi
+          npx --no-install jest --runInBand --coverage 2>&1 | tee jest-output.txt
+
+      - name: Publicar saída do Jest e cobertura
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-jest
+          path: |
+            mobile/jest-output.txt
+            resultados/cobertura-mobile
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Registrar informações para as evidências
+        if: always()
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT_SHA: ${{ github.sha }}
+          VALIDAR_FALHA: ${{ inputs.validar_falha }}
+        run: |
+          {
+            echo '## Testes unitários mobile'
+            echo "- Execução: $RUN_URL"
+            echo "- Commit: $COMMIT_SHA"
+            echo "- Data UTC: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+            echo "- Validação de falha intencional: $VALIDAR_FALHA"
+            echo '- Artifact: mobile-jest (saída do Jest e cobertura; retenção de 30 dias).'
+            echo '- Cobertura: src/lib e src/store; metas definidas em mobile/jest.config.js.'
+            echo '- Secrets e variáveis necessários: nenhum.'
+            echo '- E2E Maestro no Actions: BLOQUEADO. Motivo: exige emulador e app instalável.'
+          } >> "$GITHUB_STEP_SUMMARY"
