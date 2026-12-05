@@ -1,0 +1,34 @@
+node.exe : PASS tests/unit/api.test.ts (5.536 s)
+No linha:1 caractere:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Program Files\nodejs/node_mo ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (PASS tests/unit/api.test.ts (5.536 s):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+PASS tests/unit/notifications.test.ts
+PASS tests/unit/useDenunciasStore.test.ts (7.55 s)
+PASS tests/unit/useAuthStore.test.ts
+-----------------------|---------|----------|---------|---------|-------------------
+File                   | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s 
+-----------------------|---------|----------|---------|---------|-------------------
+All files              |     100 |      100 |     100 |     100 |                   
+ lib                   |     100 |      100 |     100 |     100 |                   
+  api.ts               |     100 |      100 |     100 |     100 |                   
+  notifications.ts     |     100 |      100 |     100 |     100 |                   
+ store                 |     100 |      100 |     100 |     100 |                   
+  useAuthStore.ts      |     100 |      100 |     100 |     100 |                   
+  useDenunciasStore.ts |     100 |      100 |     100 |     100 |                   
+-----------------------|---------|----------|---------|---------|-------------------
+
+=============================== Coverage summary ===============================
+Statements   : 100% ( 144/144 )
+Branches     : 100% ( 79/79 )
+Functions    : 100% ( 45/45 )
+Lines        : 100% ( 132/132 )
+================================================================================
+
+Test Suites: 4 passed, 4 total
+Tests:       28 passed, 28 total
+Snapshots:   0 total
+Time:        20.935 s
+Ran all test suites.
