@@ -24,12 +24,25 @@ flowchart LR
 
 | Ponto | Situação | O que dizer ou fazer |
 |---|---|---|
-| **Agendamento do Prefect** | Diário às 06:00 (Recife). Só roda enquanto o servidor do Prefect e o `--serve` estiverem ligados neste computador. | Se deixarem ligado até as 06:00, a pipeline roda sozinha e **grava no Atlas e no Neon reais**. Depois disso entra um dia novo, e os totais deste roteiro podem mudar: confiram os números antes de falar. |
+| **Agendamento do Prefect** | Rodou sozinho em 05/12 às 06:00. Roda de novo às 06:00 enquanto o servidor do Prefect e o `--serve` estiverem ligados neste computador. | Cada execução **grava no Atlas e no Neon reais** e pode mudar os totais: confiram os números antes de falar. |
 | **Denúncias** | São **fictícias**, criadas por um script que escolhe as datas conforme a chuva. | Digam isso. A correlação é demonstração do cruzamento, não descoberta sobre o Recife. |
 | **Spark** | Existe um exemplo separado, que **não faz parte da pipeline** e não foi executado na preparação deste roteiro. | Só mostrem se rodarem antes. |
-| **Código** | Está na branch `feat/integracao-dados-neon` do GitHub, ainda fora da `main`. Os arquivos `.env` não vão para o GitHub. | Em outro computador, baixem essa branch e configurem os `.env`. |
+| **Código** | A pipeline está na branch `feat/integracao-dados-neon`. A `main` ainda não a tem. | Entreguem o link da branch (abaixo) ou juntem a branch à `main` antes. |
 | **Assistente de IA** | O backend local está sem chave do Gemini. | Não abram a aba "Perguntar aos Dados". |
 | **App mobile** | Não foi testado em aparelho. | Apresentem a versão web. |
+
+## O que o professor pediu
+
+| Pedido | Onde está |
+|---|---|
+| Mostrar o caminho do dado da API pública até o banco | Blocos 2 a 5 |
+| Explicar brevemente o código | "Expliquem o código", nos blocos 2 a 5 |
+| Mostrar os bancos e os frameworks | "Bancos e frameworks", depois do bloco 5 |
+| Diferencial: produtos obtidos da pipeline | Blocos 6 e 7 |
+| Entregar o link do repositório | https://github.com/kaykyDias04/SOS_Cidade_5P/tree/feat/integracao-dados-neon |
+| Entregar a documentação da pipeline | [`docs/pipeline.md`](../pipeline.md), com link no início do README |
+| Não enviar senhas nem o `.env` | Bloco 8 |
+| Mais de uma pessoa apresentando | Divisão na agenda |
 
 ## Preparação (10 minutos antes)
 
@@ -85,18 +98,21 @@ npm --prefix frontend run build
 
 Deixem abertas as abas: http://localhost:3000/login · http://localhost:8501 · http://127.0.0.1:4200 · os consoles do MongoDB Atlas e do Neon (para mostrar a coleção e a tabela ao vivo).
 
-## Agenda (cerca de 10 minutos)
+## Agenda e divisão das falas (cerca de 10 minutos)
 
-| Tempo | Bloco | O que aparece na tela |
-|---|---|---|
-| 0:00 – 1:00 | 1. O problema e o produto | Diagrama acima |
-| 1:00 – 2:00 | 2. A API pública | JSON da Open-Meteo |
-| 2:00 – 3:30 | 3. A pipeline no Prefect | Execução com as 5 tarefas |
-| 3:30 – 4:30 | 4. Bronze: MongoDB Atlas | Documento bruto |
-| 4:30 – 6:00 | 5. Transformação e prata: Neon | Tabela e carga sem duplicar |
-| 6:00 – 8:30 | 6. O produto web | Inteligência Climática |
-| 8:30 – 9:30 | 7. Outros produtos | Streamlit e MCP |
-| 9:30 – 10:00 | 8. Segurança e encerramento | `.env` de exemplo |
+Sugestão para três pessoas. Com duas, a primeira vai até o bloco 4. O slide é opcional.
+
+| Tempo | Quem | Bloco | O que aparece na tela |
+|---|---|---|---|
+| 0:00 – 0:45 | Pessoa 1 | 1. O problema e o produto | Diagrama acima |
+| 0:45 – 1:45 | Pessoa 1 | 2. A API pública | JSON da Open-Meteo |
+| 1:45 – 3:30 | Pessoa 1 | 3. A pipeline no Prefect | Execução com as 5 tarefas |
+| 3:30 – 4:45 | Pessoa 2 | 4. Bronze: MongoDB Atlas | Documento bruto |
+| 4:45 – 6:15 | Pessoa 2 | 5. Transformação e prata: Neon | Tabela e carga sem duplicar |
+| 6:15 – 7:00 | Pessoa 2 | Bancos e frameworks | Tabela do roteiro |
+| 7:00 – 8:30 | Pessoa 3 | 6. O produto web | Inteligência Climática |
+| 8:30 – 9:30 | Pessoa 3 | 7. Outros produtos | Streamlit e MCP |
+| 9:30 – 10:00 | Pessoa 3 | 8. Segurança e encerramento | `.env` de exemplo |
 
 ---
 
@@ -113,6 +129,8 @@ Deixem abertas as abas: http://localhost:3000/login · http://localhost:8501 · 
 
 **Falem:**
 > "Esta é a resposta crua da API: temperaturas, chuva e vento por dia. Reparem no último dia, 02/12: 2,8 mm de chuva."
+
+**Expliquem o código:** a extração monta os parâmetros (coordenadas do Recife, período, variáveis e fuso), chama a API, para se a resposta vier com erro (`raise_for_status`) e anota a cidade, o período e a hora da extração.
 
 [`ETL/extract.py, linhas 101–117`](../../ETL/extract.py#L101)
 
@@ -147,6 +165,8 @@ payload["data_extracao"] = datetime.now(timezone.utc).isoformat()
 **Falem:**
 > "O Prefect executa cinco tarefas em sequência: busca na API, grava o bruto no MongoDB, relê a carga mais recente, transforma e grava no Neon. As tarefas que dependem de rede tentam de novo se falharem."
 
+**Expliquem o código:** cada `@task` é uma etapa, e `retries=3` repete as que dependem de rede. O fluxo encadeia as cinco, e `wait_for` garante que a releitura só aconteça depois da gravação no MongoDB.
+
 [`ETL/flow_prefect.py, linhas 69–70`](../../ETL/flow_prefect.py#L69)
 
 ```python
@@ -165,14 +185,14 @@ df = transformar(documento)
 return carregar_neon(df)
 ```
 
-Trecho do registro da execução real de 04/12/2026:
+Trecho do registro da execução agendada de 05/12/2026, às 06:00:
 
 ```text
-API Open-Meteo: 90 registros diários extraídos (cidade=recife, 2026-09-04 -> 2026-12-02)
+API Open-Meteo: 90 registros diários extraídos (cidade=recife, 2026-09-05 -> 2026-12-03)
 MongoDB Atlas: carga inserida em 'OpenMeteo.ClimaBrasil'
 Transformação concluída: 90 registros Bronze -> 90 registros transformados.
 NeonDB: 90 registros enviados -> 90 confirmados no recorte da tabela 'clima_historico'.
-Flow run 'enchanted-corgi' - Finished in state Completed()
+Flow run 'rare-bug' - Finished in state Completed()
 ```
 
 **Opcional, ao vivo** (grava uma nova carga no Atlas e atualiza o Neon):
@@ -182,6 +202,8 @@ Flow run 'enchanted-corgi' - Finished in state Completed()
 ```
 
 ### Agendamento
+
+![Execução disparada pelo agendamento em 05/12 às 06:00, com as cinco tarefas concluídas](img/12-prefect-execucao-agendada.png)
 
 ![Deployment clima-recife-diario com agendamento diário às 06:00](img/03-prefect-agendamento.png)
 
@@ -202,9 +224,9 @@ if args.serve:
 ```
 
 **Falem:**
-> "A pipeline está agendada para todo dia às 06:00, no horário do Recife, e o Prefect já mostra a próxima execução."
+> "A pipeline está agendada para todo dia às 06:00, no horário do Recife. Hoje de manhã ela rodou sozinha, e o Prefect já mostra a próxima execução."
 
-Como foi testado: um fluxo de teste marcado para cada minuto rodou 3 vezes em cerca de 3 minutos, e o agendamento real criou as próximas execuções para as 06:00. Uma rodada agendada da pipeline real não foi observada, porque gravaria nos bancos reais.
+**Comprovação:** a execução `rare-bug`, marcada como `auto-scheduled`, começou sozinha em 05/12 às 06:00 e concluiu as cinco tarefas.
 
 **Se perguntarem sobre versões:** o SQLAlchemy fica em 2.0.x, porque com a 2.1 o agendador do Prefect 3.9.0 falhava. O teste `ETL/tests/test_agendamento.py` acusa se isso voltar a acontecer.
 
@@ -215,7 +237,7 @@ Como foi testado: um fluxo de teste marcado para cada minuto rodou 3 vezes em ce
 **Falem:**
 > "No MongoDB guardamos a resposta exatamente como veio, e nunca apagamos. Cada execução acrescenta um documento. Se a transformação tiver um erro, dá para reprocessar sem chamar a API de novo."
 
-**Mostrem** a coleção `OpenMeteo.ClimaBrasil` no console do Atlas. Hoje há **10 cargas** preservadas; as mais antigas são de uma versão anterior do ETL e não têm `data_extracao`.
+**Mostrem** a coleção `OpenMeteo.ClimaBrasil` no console do Atlas. Hoje há **12 cargas** preservadas; as mais antigas são de uma versão anterior do ETL e não têm `data_extracao`.
 
 Documento mais recente (consulta real, com as listas reduzidas aos três últimos dias):
 
@@ -225,19 +247,21 @@ Documento mais recente (consulta real, com as listas reduzidas aos três último
   "longitude": -34.923065,
   "timezone": "America/Recife",
   "_cidade": "recife",
-  "_data_inicio": "2026-09-04",
-  "_data_fim": "2026-12-02",
-  "data_extracao": "2026-12-05T01:05:12.538027+00:00",
+  "_data_inicio": "2026-09-05",
+  "_data_fim": "2026-12-03",
+  "data_extracao": "2026-12-05T09:00:00.902557+00:00",
   "daily": {
-    "time": ["2026-11-30", "2026-12-01", "2026-12-02"],
-    "temperature_2m_max": [30.6, 30.1, 30.1],
-    "temperature_2m_min": [25.7, 25.9, 25.0],
-    "temperature_2m_mean": [28.3, 27.7, 27.8],
-    "precipitation_sum": [3.6, 2.3, 2.8],
-    "wind_speed_10m_max": [18.0, 17.9, 16.3]
+    "time": ["2026-12-01", "2026-12-02", "2026-12-03"],
+    "temperature_2m_max": [30.1, 30.1, 31.0],
+    "temperature_2m_min": [25.9, 25.0, 26.1],
+    "temperature_2m_mean": [27.7, 27.8, 28.3],
+    "precipitation_sum": [2.3, 2.8, 0.4],
+    "wind_speed_10m_max": [17.9, 16.3, 16.5]
   }
 }
 ```
+
+**Expliquem o código:** `insert_one` só acrescenta documentos. Na releitura, `find_one` ordena por `data_extracao` e pega a carga mais nova.
 
 [`ETL/load.py, linhas 80–92`](../../ETL/load.py#L80)
 
@@ -274,6 +298,8 @@ documento = collection.find_one(
 **Falem:**
 > "A transformação vira o JSON em uma linha por dia, valida datas e duplicatas e confere se nenhum registro se perdeu. Dado ausente continua nulo: nunca vira zero, porque zero significaria 'não choveu'."
 
+**Expliquem o código:** marcadores de dado ausente viram nulo, e uma data inválida interrompe a carga. Depois, o `ON CONFLICT` atualiza em vez de duplicar, e a conferência dentro da transação desfaz o lote se faltar linha.
+
 [`ETL/transform.py, linhas 113–123`](../../ETL/transform.py#L113)
 
 ```python
@@ -294,13 +320,13 @@ df["time"] = datas_convertidas.dt.date
 
 | data | cidade | temp_max_c | temp_min_c | temp_media_c | precipitacao_mm | vento_max_kmh | data_extracao |
 |---|---|---|---|---|---|---|---|
-| 2026-12-02 | recife | 30.1 | 25.0 | 27.8 | 2.8 | 16.3 | 2026-12-04 22:05 |
-| 2026-12-01 | recife | 30.1 | 25.9 | 27.7 | 2.3 | 17.9 | 2026-12-04 22:05 |
-| 2026-11-30 | recife | 30.6 | 25.7 | 28.3 | 3.6 | 18.0 | 2026-12-04 22:05 |
-| 2026-11-29 | recife | 31.0 | 26.1 | 28.4 | 2.2 | 14.5 | 2026-12-04 22:05 |
-| 2026-11-28 | recife | 30.7 | 26.0 | 28.3 | 1.5 | 14.7 | 2026-12-04 22:05 |
+| 2026-12-03 | recife | 31.0 | 26.1 | 28.3 | 0.4 | 16.5 | 2026-12-05 06:00 |
+| 2026-12-02 | recife | 30.1 | 25.0 | 27.8 | 2.8 | 16.3 | 2026-12-05 06:00 |
+| 2026-12-01 | recife | 30.1 | 25.9 | 27.7 | 2.3 | 17.9 | 2026-12-05 06:00 |
+| 2026-11-30 | recife | 30.6 | 25.7 | 28.3 | 3.6 | 18.0 | 2026-12-05 06:00 |
+| 2026-11-29 | recife | 31.0 | 26.1 | 28.4 | 2.2 | 14.5 | 2026-12-05 06:00 |
 
-Total: **121 linhas e 121 chaves distintas**, de 01/01/2024 a 02/12/2026.
+Total: **122 linhas e 122 chaves distintas**, de 01/01/2024 a 03/12/2026.
 
 ### Carga idempotente
 
@@ -331,7 +357,24 @@ if total_recorte_confirmado != len(registros):
     )
 ```
 
-Comprovação: em uma réplica local da tabela, a pipeline rodou duas vezes e o total ficou em 121 linhas e 121 chaves.
+Comprovação: na execução agendada de 05/12, foram enviados 90 registros e a tabela passou de 121 para 122 linhas: 89 dias atualizados e 1 novo, sem duplicar.
+
+---
+
+## Bancos e frameworks
+
+| Papel | Ferramenta | Por que está na solução |
+|---|---|---|
+| Fonte | Open-Meteo Archive | API pública de clima, sem chave |
+| Bronze | MongoDB Atlas | Guarda o JSON como veio, com o histórico das extrações |
+| Prata | NeonDB (PostgreSQL) | Tabela tipada, com chave por dia e cidade, unida às denúncias |
+| Extração e transformação | Python, `requests`, `pandas` | Chamada à API, validação e formato tabular |
+| Acesso aos bancos | `pymongo`, `SQLAlchemy`, `psycopg` | Gravação no MongoDB e no PostgreSQL |
+| Orquestração | Prefect | Tarefas, novas tentativas, registro e agendamento |
+| Produtos | Next.js, Express, Prisma, Streamlit, FastMCP | Web, API, painel e servidor MCP |
+
+**Falem:**
+> "Usamos dois bancos com funções diferentes: o MongoDB guarda o dado bruto, e o PostgreSQL no Neon guarda o dado tratado, que é o que os produtos leem."
 
 ---
 
@@ -348,16 +391,18 @@ Entrem com `gestor1.teste@soscidade.com` e a senha que vocês definiram.
 **Falem:**
 > "Nada aqui vem direto da API: a tela pede ao nosso backend, e o backend lê o Neon. No topo aparece o caminho do dado e a data da última carga."
 
-### 6.2 Filtro nos 90 dias recentes (usem este)
+### 6.2 Filtro nos dias recentes (usem este)
 
 Preencham **Data início = 04/09/2026** e cliquem em **Atualizar**. Assim o gráfico não cola janeiro de 2024 em setembro de 2026.
 
 ![Tela filtrada a partir de 04/09/2026](img/08-web-filtro-90-dias.png)
 
+Valores de 05/12, depois da execução das 06:00. Os prints são de 04/12, com um dia a menos.
+
 | Indicador | Todo o período | A partir de 04/09/2026 |
 |---|---|---|
-| Dias de clima / denúncias | 121 / 36 | 90 / 30 |
-| Chuva acumulada | 213,2 mm | 171,3 mm |
+| Dias de clima / denúncias | 122 / 36 | 91 / 30 |
+| Chuva acumulada | 213,6 mm | 171,7 mm |
 | Denúncias por dia chuvoso / seco | 0,24 / 0,90 | 0,28 / 0,88 |
 | Correlação de Pearson | 0,66 | 0,66 |
 
@@ -566,7 +611,7 @@ load_dotenv(override=False)
 | Bronze no MongoDB e prata no Neon | ✅ Atendido | 4, 5 |
 | Cargas idempotentes | ✅ Atendido (repetição testada em réplica) | 5 |
 | Orquestração com Prefect | ✅ Execução real concluída | 3 |
-| Agendamento com Prefect | ✅ Diário às 06:00, com o computador e o `--serve` ligados | 3 |
+| Agendamento com Prefect | ✅ Execução agendada concluída em 05/12 às 06:00 | 3 |
 | Transformação com Spark | ⚠️ Exemplo isolado em `ETL/spark_example/`, fora da pipeline | — |
 | Credenciais centralizadas, fora do código | ✅ Atendido | 8 |
 
@@ -579,7 +624,7 @@ Porque o produto ficaria preso à disponibilidade e ao formato da API, sem hist�
 O bronze ganha um documento (é o histórico das extrações) e a prata continua com uma linha por dia e cidade.
 
 **"O dia seco tem mais denúncias por dia, mas a correlação é positiva?"**
-No período inteiro são 27 denúncias em 111 dias com chuva e 9 em 10 dias secos, por isso a média do dia seco é maior. A correlação considera a quantidade de chuva, e os dias que mais choveram concentram mais denúncias. Os dois efeitos vêm da distribuição feita pelo script de demonstração.
+No período inteiro são 27 denúncias em 112 dias com chuva e 9 em 10 dias secos, por isso a média do dia seco é maior. A correlação considera a quantidade de chuva, e os dias que mais choveram concentram mais denúncias. Os dois efeitos vêm da distribuição feita pelo script de demonstração.
 
 **"Por que não há dias de alerta?"**
 Nenhum dos dias carregados chega a 20 mm.
@@ -608,5 +653,6 @@ A view usada na análise não tem nome, descrição nem protocolo, e o MCP só l
 | 03 | Servidor Prefect temporário com o agendamento real e a próxima execução (nada foi executado) |
 | 04 | Painel lendo o Neon real |
 | 05 a 11 | Aplicação rodando sobre uma **cópia local** do clima do Neon, com as mesmas 36 denúncias de demonstração geradas pelo mesmo script e contas de teste |
+| 12 | Servidor Prefect local: execução disparada pelo agendamento contra o Atlas e o Neon |
 
-Prints e consultas feitos em 04/12/2026.
+Prints 01 a 11 de 04/12/2026. O print 12 e as consultas ao banco são de 05/12/2026.

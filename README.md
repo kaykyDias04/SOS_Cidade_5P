@@ -2,6 +2,8 @@
 
 Sistema de denuncias urbanas projetado para a cidade do Recife. A plataforma permite que os cidadaos registrem problemas urbanos de diversas naturezas e que gestores publicos acompanhem, filtrem e solucionem as ocorrencias de maneira centralizada e georreferenciada.
 
+> **Engenharia de Dados:** a [documentação da pipeline](docs/pipeline.md) explica as etapas, as APIs, os bancos, os frameworks e como executar. O caminho do dado é Open-Meteo → MongoDB Atlas (bronze) → pandas → NeonDB (prata) → produtos.
+
 ---
 
 ## Descricao Geral do Projeto
@@ -251,9 +253,10 @@ NeonDB PostgreSQL — Camada Prata (`clima_historico`, PK `(data, cidade)`, UPSE
    ```powershell
    Copy-Item .env.example .env
    ```
-2. Instale as dependências da pipeline e do dashboard:
+2. Crie o ambiente virtual e instale as dependências da pipeline e do dashboard:
    ```powershell
-   pip install -r ETL/requirements.txt
+   python -m venv ETL\.venv
+   .\ETL\.venv\Scripts\python.exe -m pip install -r ETL/requirements.txt
    ```
 3. Execute a pipeline ETL sob demanda (janela dinâmica de 90 dias alinhada a 2026+) ou com datas explícitas.
    - Se o perfil local do Prefect apontar para `http://127.0.0.1:4200/api`, inicie o servidor em outro terminal com `.\ETL\.venv\Scripts\prefect.exe server start` **ou** passe `--ephemeral` (também é possível rodar diretamente via `ETL/run_etl.py`):
